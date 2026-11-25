@@ -4,14 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { DocumentApiService } from './document-api.service';
 import { apiErrorMessage } from './api-error-message';
 import { Document } from './document.models';
-// Ein Beispieldokument für Dashboard und Detailseite verwenden
-export const sampleDocument = {
-    id: '1',
-    title: 'Beispielrechnung',
-    fileName: 'rechnung.pdf'
-};
 
-// Die Dokumentübersicht und das vorhandene Formular anzeigen
+// Die Dokumentübersicht und ein einfaches Upload-Formular anzeigen.
 @Component({
     selector: 'app-dashboard',
     imports: [RouterLink, FormsModule],
@@ -22,6 +16,7 @@ export const sampleDocument = {
             <input id="search" name="search" type="search" [(ngModel)]="search" maxlength="255">
             <button type="submit" [disabled]="loading() || saving()">Suchen</button>
         </form>
+        <button type="button" (click)="loadDocuments()" [disabled]="loading() || saving()">Aktualisieren</button>
         @if (loading()) {
             <p>Dokumente werden geladen …</p>
         } @else if (documents().length === 0 && !errorMessage()) {
@@ -42,27 +37,22 @@ export const sampleDocument = {
         }
 
         <h2>Dokument erstellen</h2>
-
-
-        <!-- Beim Absenden die Eingaben in der Komponente prüfen -->
         <form (ngSubmit)="createDocument()" novalidate>
             <p>
                 <label for="title">Titel (maximal 200 Zeichen)</label><br>
-                <input id="title" name="title" type="text" [(ngModel)]="title" required maxlength="200">
+                <input id="title" name="title" type="text" [(ngModel)]="title" required maxlength="200" [disabled]="saving()">
             </p>
-
             <p>
                 <label for="fileName">Dateiname (maximal 255 Zeichen)</label><br>
                 <input id="fileName" name="fileName" type="text" [(ngModel)]="fileName" [disabled]="!!file" maxlength="255">
             </p>
 
             <p>
-                <label for="file">PDF-Datei (optional)</label><br>
+                <label for="file">PDF-Datei (optional, maximal 49 MiB)</label><br>
                 <input #fileInput id="file" type="file" accept=".pdf,application/pdf" (change)="file = fileInput.files?.item(0) ?? null">
             </p>
             <button type="submit" [disabled]="saving() || loading()">Dokument erstellen</button>
         </form>
-
         <p role="status">{{ message }}</p>
     `
 })
@@ -91,12 +81,12 @@ export class DashboardComponent implements OnInit {
         this.loadDocuments();
     }
 
-    private loadDocuments(): void {
+    loadDocuments(): void {
         this.loading.set(true);
         this.errorMessage.set('');
         this.api.getDocuments(this.activeSearch).subscribe({
             next: documents => {
-                this.documents.set(Array.isArray(documents) ? documents : []);
+                this.documents.set(documents);
                 this.loading.set(false);
             },
             error: error => {
@@ -108,17 +98,13 @@ export class DashboardComponent implements OnInit {
     }
 
     createDocument(): void {
-        this.message = '';
-        this.errorMessage.set('');
-
-        if (this.title.trim().length === 0) {
-            this.message = 'Bitte einen Titel eingeben.';
-            console.warn(this.message);
+        if (this.saving() || this.loading()) {
             return;
         }
-
-        if (this.title.length > 200) {
-            this.message = 'Der Titel darf höchstens 200 Zeichen haben.';
+        this.message = '';
+        this.errorMessage.set('');
+        if (this.title.trim().length === 0 || this.title.trim().length > 200) {
+            this.message = 'Bitte einen Titel mit 1 bis 200 Zeichen eingeben.';
             console.warn(this.message);
             return;
         }
@@ -132,6 +118,16 @@ export class DashboardComponent implements OnInit {
         if ((this.file?.name ?? this.fileName).length > 255) {
             this.message = 'Der Dateiname darf höchstens 255 Zeichen haben.';
             console.warn(this.message);
+            return;
+        }
+
+        if (this.file?.size === 0) {
+            this.message = 'Bitte eine nicht leere PDF-Datei auswählen.';
+            return;
+        }
+
+        if (this.file && this.file.size > 49 * 1024 * 1024) {
+            this.message = 'Die Datei darf höchstens 49 MiB groß sein.';
             return;
         }
 
@@ -160,4 +156,3 @@ export class DashboardComponent implements OnInit {
         });
     }
 }
-
