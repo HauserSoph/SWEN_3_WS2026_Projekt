@@ -29,11 +29,31 @@ services:
       RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
       RabbitMQ__IncomingPath: /app/uploads/incoming
       RabbitMQ__ProcessedPath: /app/uploads/processed
+      Elasticsearch__Url: http://elasticsearch:9200
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
+  ocr-worker:
+    build:
+      context: .
+      dockerfile: src/Paperless.OcrWorker/Dockerfile
+    environment:
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
+      RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
 
   webui:
     build: 

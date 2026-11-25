@@ -9,7 +9,6 @@ namespace Paperless.UnitTests;
 public class DocumentServiceTests
 {
     [Fact]
-    // Check that creating a document fills its fields and requests a save.
     public async Task Create_SetsIdAndCreationTime_AndSavesDocument()
     {
         // Use a fixed time so the expected creation time is predictable.
@@ -37,7 +36,6 @@ public class DocumentServiceTests
     }
 
     [Fact]
-    // Check that editing a document changes only its editable metadata.
     public async Task Update_ChangesMetadata_ButKeepsIdAndCreationTime()
     {
         // Prepare a document that already exists before the update.
@@ -72,7 +70,6 @@ public class DocumentServiceTests
     }
 
     [Fact]
-    // Check that the document found by its ID is passed on for deletion.
     public async Task Delete_PassesTheExistingDocumentToTheRepository()
     {
         // Prepare the document that the service should find and delete.
@@ -95,7 +92,6 @@ public class DocumentServiceTests
     }
 
     [Fact]
-    // Check that a new note belongs to the correct document and is passed on for saving.
     public async Task AddNote_SetsIdParentAndCreationTime_AndSavesNote()
     {
         // A note needs an existing document to belong to.
@@ -126,7 +122,6 @@ public class DocumentServiceTests
     }
 
     [Fact]
-    // Tests that an empty title causes a business validation error.
     public async Task Create_EmptyTitle_IsRejected()
     {
         // Creates a mock repository so this test needs no database.

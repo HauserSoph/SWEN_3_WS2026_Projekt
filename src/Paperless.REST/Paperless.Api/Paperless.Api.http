@@ -2,7 +2,7 @@
 # Replace after POST. Requires the real repository to be registered by the DAL teammate.
 @documentId = 00000000-0000-0000-0000-000000000000
 
-### Create document metadata (201; copy returned id above)
+### Create document metadata (201; copy returned id above) ToDo: Fehler beim Senden
 POST {{baseUrl}}/api/documents
 Content-Type: application/json
 

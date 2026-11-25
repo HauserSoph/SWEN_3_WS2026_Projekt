@@ -18,214 +18,267 @@ public class BackendValidationTests
     [InlineData("   ", "file.pdf")]
     [InlineData("Title", null)]
     [InlineData("Title", "   ")]
-    // Try missing or whitespace-only fields. Each InlineData row runs this test again.
-    public async Task Create_InvalidFields_DoNotSave(string? title, string? fileName)
+    public async Task Create_BlankFields_DoesNotSave(string? title, string? fileName)
     {
-        // Use a fake repository so this test does not need PostgreSQL.
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        CreateDocumentCommand command = new CreateDocumentCommand(title!, fileName!);
 
-        // The ! lets us deliberately pass null in the test; it does not check the value.
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.CreateAsync(new CreateDocumentCommand(title!, fileName!)));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(command));
 
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Theory]
     [InlineData(201, 10)]
     [InlineData(10, 256)]
-    // Check values just above the allowed title and file-name lengths.
-    public async Task Create_TooLongFields_DoNotSave(int titleLength, int fileNameLength)
+    public async Task Create_TooLongFields_DoesNotSave(int titleLength, int fileNameLength)
     {
-        // Use a fake repository so this test does not need PostgreSQL.
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        CreateDocumentCommand command = new CreateDocumentCommand(new string('t', titleLength), new string('f', fileNameLength));
 
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(
-            new CreateDocumentCommand(new string('t', titleLength), new string('f', fileNameLength))));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(command));
 
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    // A missing command should produce a validation error instead of a null-reference error.
-    public async Task NullCommands_AreRejectedBeforeRepositoryCalls()
+    public async Task Create_NullCommand_DoesNotCallRepository()
     {
-        // Use a fake repository so this test does not need PostgreSQL.
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
 
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.CreateAsync(null!));
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.UpdateAsync(Guid.NewGuid(), null!));
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.AddNoteAsync(Guid.NewGuid(), null!));
 
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    // Guid.Empty is an ID made entirely of zeros. No repository call should use it.
-    public async Task EmptyDocumentIds_AreRejectedBeforeRepositoryCalls()
+    public async Task Update_NullCommand_DoesNotCallRepository()
     {
-        // Use a fake repository so this test does not need PostgreSQL.
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.UpdateAsync(Guid.NewGuid(), null!));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AddNote_NullCommand_DoesNotCallRepository()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.AddNoteAsync(Guid.NewGuid(), null!));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetById_EmptyId_DoesNotCallRepository()
+    {
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
 
         await Assert.ThrowsAsync<BusinessValidationException>(() => service.GetByIdAsync(Guid.Empty));
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.DeleteAsync(Guid.Empty));
-        await Assert.ThrowsAsync<BusinessValidationException>(() => service.GetNotesAsync(Guid.Empty));
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.UpdateAsync(Guid.Empty, new UpdateDocumentCommand("Title", "file.pdf")));
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.AddNoteAsync(Guid.Empty, new CreateNoteCommand("Note")));
 
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    // An invalid update must leave the original document unchanged.
-    public async Task InvalidUpdate_DoesNotChangeTheExistingDocument()
+    public async Task Delete_EmptyId_DoesNotCallRepository()
     {
-        Document document = new Document() { Id = Guid.NewGuid(), Title = "Original", FileName = "original.pdf" };
-        // Use a fake repository so this test does not need PostgreSQL.
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.DeleteAsync(Guid.Empty));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetNotes_EmptyId_DoesNotCallRepository()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.GetNotesAsync(Guid.Empty));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Update_EmptyId_DoesNotCallRepository()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.UpdateAsync(Guid.Empty, new UpdateDocumentCommand("Title", "file.pdf")));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AddNote_EmptyId_DoesNotCallRepository()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.AddNoteAsync(Guid.Empty, new CreateNoteCommand("Note")));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Update_InvalidFileName_KeepsExistingMetadata()
+    {
+        Document document = new Document { Id = Guid.NewGuid(), Title = "Original", FileName = "original.pdf" };
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         repository.Setup(r => r.GetByIdAsync(document.Id, It.IsAny<CancellationToken>())).ReturnsAsync(document);
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        UpdateDocumentCommand command = new UpdateDocumentCommand("New title", " ");
 
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.UpdateAsync(document.Id, new UpdateDocumentCommand("New title", " ")));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.UpdateAsync(document.Id, command));
 
         Assert.Equal("Original", document.Title);
         Assert.Equal("original.pdf", document.FileName);
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]
-    // Reject missing, blank and oversized note text before saving anything.
-    public async Task InvalidNote_DoesNotSave(string? text)
+    public async Task AddNote_BlankText_DoesNotSave(string? text)
     {
-        // Use a fake repository so this test does not need PostgreSQL.
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        CreateNoteCommand command = new CreateNoteCommand(text!);
 
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.AddNoteAsync(Guid.NewGuid(), new CreateNoteCommand(text!)));
-        await Assert.ThrowsAsync<BusinessValidationException>(() =>
-            service.AddNoteAsync(Guid.NewGuid(), new CreateNoteCommand(new string('n', 2001))));
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.AddNoteAsync(Guid.NewGuid(), command));
 
-        // The service should reject this input before reading or writing any data.
         repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    // Values at the allowed limits should work after surrounding spaces are removed.
-    public async Task MaximumLengths_AreAcceptedAndTrimmed()
+    public async Task AddNote_TooLongText_DoesNotSave()
     {
-        // Use a fake repository so this test does not need PostgreSQL.
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        CreateNoteCommand command = new CreateNoteCommand(new string('n', 2001));
+
+        await Assert.ThrowsAsync<BusinessValidationException>(() => service.AddNoteAsync(Guid.NewGuid(), command));
+
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Create_MaximumLengths_TrimsAndSavesDocument()
+    {
         Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
         DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
         string title = new string('t', 200);
         string fileName = new string('f', 255);
+
         Document document = await service.CreateAsync(new CreateDocumentCommand(" " + title + " ", fileName));
+
+        Assert.Equal(title, document.Title);
+        Assert.Equal(fileName, document.FileName);
+        repository.Verify(r => r.AddAsync(document, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Update_MaximumLengths_SavesDocument()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        Document document = new Document { Id = Guid.NewGuid(), Title = "Original", FileName = "original.pdf" };
         repository.Setup(r => r.GetByIdAsync(document.Id, It.IsAny<CancellationToken>())).ReturnsAsync(document);
+        string title = new string('t', 200);
+        string fileName = new string('f', 255);
 
         Document updated = await service.UpdateAsync(document.Id, new UpdateDocumentCommand(title, fileName));
-        DocumentNote note = await service.AddNoteAsync(document.Id, new CreateNoteCommand(" " + new string('n', 2000) + " "));
 
         Assert.Equal(title, updated.Title);
         Assert.Equal(fileName, updated.FileName);
-        Assert.Equal(2000, note.Text.Length);
-        repository.Verify(r => r.AddAsync(document, It.IsAny<CancellationToken>()), Times.Once);
         repository.Verify(r => r.UpdateAsync(document, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddNote_MaximumLength_TrimsAndSavesNote()
+    {
+        Mock<IDocumentRepository> repository = new Mock<IDocumentRepository>();
+        DocumentService service = new DocumentService(repository.Object, TimeProvider.System, NullLogger<DocumentService>.Instance);
+        Document document = new Document { Id = Guid.NewGuid(), Title = "Original", FileName = "original.pdf" };
+        repository.Setup(r => r.GetByIdAsync(document.Id, It.IsAny<CancellationToken>())).ReturnsAsync(document);
+        string text = new string('n', 2000);
+
+        DocumentNote note = await service.AddNoteAsync(document.Id, new CreateNoteCommand(" " + text + " "));
+
+        Assert.Equal(text, note.Text);
         repository.Verify(r => r.AddNoteAsync(note, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    // Check the validation attributes on the API input for creating documents.
-    public void CreateDocumentDto_RejectsBlankAndTooLongText()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(201)]
+    public void CreateDocumentDto_RejectsInvalidText(int length)
     {
-        CreateDocumentDto blank = new CreateDocumentDto(" ", "file.pdf");
-        CreateDocumentDto tooLong = new CreateDocumentDto(new string('t', 201), "file.pdf");
-        List<ValidationResult> errors = new List<ValidationResult>();
+        string text = length == 0 ? " " : new string('x', length);
+        CreateDocumentDto input = new CreateDocumentDto(text, "file.pdf");
 
-        // Run the Required and StringLength checks and collect any errors.
-        bool blankIsValid = Validator.TryValidateObject(blank, new ValidationContext(blank), errors, true);
-        // Clear the first result before checking the second object.
-        errors.Clear();
-        bool tooLongIsValid = Validator.TryValidateObject(tooLong, new ValidationContext(tooLong), errors, true);
+        bool isValid = Validator.TryValidateObject(input, new ValidationContext(input), null, true);
 
-        // Neither invalid object should pass validation.
-        Assert.False(blankIsValid);
-        Assert.False(tooLongIsValid);
-    }
-
-    [Fact]
-    // Check the validation attributes on the API input for updating documents.
-    public void UpdateDocumentDto_RejectsBlankAndTooLongText()
-    {
-        UpdateDocumentDto blank = new UpdateDocumentDto("Title", " ");
-        UpdateDocumentDto tooLong = new UpdateDocumentDto("Title", new string('f', 256));
-        List<ValidationResult> errors = new List<ValidationResult>();
-
-        // Run the Required and StringLength checks and collect any errors.
-        bool blankIsValid = Validator.TryValidateObject(blank, new ValidationContext(blank), errors, true);
-        // Clear the first result before checking the second object.
-        errors.Clear();
-        bool tooLongIsValid = Validator.TryValidateObject(tooLong, new ValidationContext(tooLong), errors, true);
-
-        // Neither invalid object should pass validation.
-        Assert.False(blankIsValid);
-        Assert.False(tooLongIsValid);
-    }
-
-    [Fact]
-    // Check the validation attributes on the API input for adding notes.
-    public void CreateNoteDto_RejectsBlankAndTooLongText()
-    {
-        CreateNoteDto blank = new CreateNoteDto(" ");
-        CreateNoteDto tooLong = new CreateNoteDto(new string('n', 2001));
-        List<ValidationResult> errors = new List<ValidationResult>();
-
-        // Run the Required and StringLength checks and collect any errors.
-        bool blankIsValid = Validator.TryValidateObject(blank, new ValidationContext(blank), errors, true);
-        // Clear the first result before checking the second object.
-        errors.Clear();
-        bool tooLongIsValid = Validator.TryValidateObject(tooLong, new ValidationContext(tooLong), errors, true);
-
-        // Neither invalid object should pass validation.
-        Assert.False(blankIsValid);
-        Assert.False(tooLongIsValid);
+        Assert.False(isValid);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    // Test both save methods. Invalid data must be rejected before a database connection is needed.
-    public async Task Dal_RejectsInvalidEntitiesBeforeConnectingToDatabase(bool asynchronous)
+    [InlineData(0)]
+    [InlineData(256)]
+    public void UpdateDocumentDto_RejectsInvalidText(int length)
+    {
+        string text = length == 0 ? " " : new string('x', length);
+        UpdateDocumentDto input = new UpdateDocumentDto("Title", text);
+
+        bool isValid = Validator.TryValidateObject(input, new ValidationContext(input), null, true);
+
+        Assert.False(isValid);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2001)]
+    public void CreateNoteDto_RejectsInvalidText(int length)
+    {
+        string text = length == 0 ? " " : new string('x', length);
+        CreateNoteDto input = new CreateNoteDto(text);
+
+        bool isValid = Validator.TryValidateObject(input, new ValidationContext(input), null, true);
+
+        Assert.False(isValid);
+    }
+
+    [Fact]
+    public void SaveChanges_RejectsInvalidDocumentBeforeConnecting()
     {
         using PaperlessDbContext db = CreateContext();
         db.Documents.Add(new Document { Id = Guid.NewGuid(), Title = " ", FileName = "file.pdf" });
 
-        if (asynchronous)
-        {
-            await Assert.ThrowsAsync<ValidationException>(() => db.SaveChangesAsync());
-        }
-        else
-        {
-            Assert.Throws<ValidationException>(() => db.SaveChanges());
-        }
+        Assert.Throws<ValidationException>(() => db.SaveChanges());
     }
 
     [Fact]
-    // Validation must also check changes to existing documents, not only new documents.
-    public async Task Dal_RejectsAnInvalidModifiedDocumentBeforeSaving()
+    public async Task SaveChangesAsync_RejectsInvalidDocumentBeforeConnecting()
+    {
+        using PaperlessDbContext db = CreateContext();
+        db.Documents.Add(new Document { Id = Guid.NewGuid(), Title = " ", FileName = "file.pdf" });
+
+        await Assert.ThrowsAsync<ValidationException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_RejectsInvalidModifiedDocument()
     {
         using PaperlessDbContext db = CreateContext();
         Document document = new Document() { Id = Guid.NewGuid(), Title = "Title", FileName = "file.pdf" };
@@ -237,8 +290,7 @@ public class BackendValidationTests
     }
 
     [Fact]
-    // A note must contain the ID of the document it belongs to.
-    public async Task Dal_RejectsNotesWithoutAParentId()
+    public async Task SaveChangesAsync_RejectsNoteWithoutParentId()
     {
         using PaperlessDbContext db = CreateContext();
         db.Notes.Add(new DocumentNote { Id = Guid.NewGuid(), DocumentId = Guid.Empty, Text = "Note" });
@@ -247,7 +299,6 @@ public class BackendValidationTests
     }
 
     [Fact]
-    // Inspect the EF model settings; this does not query a real database.
     public void DatabaseModel_UsesRequiredFieldsAndMatchingLengthLimits()
     {
         using PaperlessDbContext db = CreateContext();

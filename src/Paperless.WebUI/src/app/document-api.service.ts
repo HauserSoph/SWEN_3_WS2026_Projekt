@@ -14,8 +14,8 @@ export class DocumentApiService {
     private readonly http = inject(HttpClient);
     private readonly documentsUrl = '/api/documents';
 
-    getDocuments(): Observable<Document[]> {
-        return this.http.get<Document[]>(this.documentsUrl);
+    getDocuments(search = ''): Observable<Document[]> {
+        return this.http.get<Document[]>(this.documentsUrl, { params: { search } });
     }
 
     getDocument(id: string): Observable<Document> {
@@ -24,6 +24,13 @@ export class DocumentApiService {
 
     createDocument(request: CreateDocumentRequest): Observable<Document> {
         return this.http.post<Document>(this.documentsUrl, request);
+    }
+
+    uploadDocument(title: string, file: File): Observable<Document> {
+        const form = new FormData();
+        form.append('title', title);
+        form.append('file', file);
+        return this.http.post<Document>(this.documentsUrl, form);
     }
 
     updateDocument(id: string, request: UpdateDocumentRequest): Observable<Document> {

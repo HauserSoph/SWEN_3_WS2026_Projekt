@@ -2,12 +2,30 @@
 
 Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 
-## Unser Stand für Sprint 1
+## PDF-Upload und Suche prüfen
 
-Wir haben versucht, REST, Business-Logik, IoC und Mapping umzusetzen.
-Bisher geht es um Dokument-Metadaten und Notizen, noch nicht um PDF-Dateiinhalte.
-Die DAL und die Registrierung des Repositorys sind inzwischen im Code vorhanden.
-Ob alles mit der echten Datenbank zusammenspielt, müssen wir noch gemeinsam prüfen.
+1. `docker compose up --build -d` im Projektordner ausführen.
+2. Unter `http://localhost/` im Dashboard einen Titel eingeben, ein PDF auswählen und auf **Dokument erstellen** klicken.
+3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Received document … for OCR` mit der Dokument-ID und bestätigt die RabbitMQ-Nachricht.
+4. Im Dashboard nach einem Wort aus dem Titel oder Dateinamen suchen, etwa `RECHNUNG` und danach `rechnung`. Beide Eingaben sollen zum selben Dokument führen. Eine leere Suche zeigt die normale Dokumentliste.
+
+Die Suche übernimmt die aktuellen Titel und Dateinamen aus PostgreSQL bei jeder
+Suchanfrage in einen Elasticsearch-Index. Dadurch sind auch bereits vorhandene
+Datensätze beim ersten Suchen auffindbar. Die Ergebnisse sind auf 100 Treffer
+begrenzt. Der Worker ist der Platzhalter für Sprint 3. Die PDF-Dateien liegen
+unter `.data/uploads/incoming`. PDF-Inhalte werden erst mit OCR durchsuchbar.
+
+Die Unit-Tests einschließlich Coverage laufen mit
+`dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
+unter `tests/Paperless.UnitTests/TestResults/`. Die Tests prüfen REST-Aktionen,
+Mapping und Repository mit SQLite im Speicher. Der Worker wird mit dem
+Docker-Ablauf oben geprüft.
+
+## Grundaufbau
+
+Die REST-API verwendet Business-Logik, Dependency Injection und AutoMapper.
+Das Repository speichert Dokumentmetadaten und Notizen in PostgreSQL.
+Beim PDF-Upload legt die API die Datei zusätzlich im Upload-Verzeichnis ab.
 
 ## Backend-Tests und Validierung
 
@@ -24,7 +42,7 @@ abgelehnt. Datenbankänderungen an bestehenden Tabellen werden nicht automatisch
 ausgeführt; die Modellgrenzen gelten beim Neuanlegen der Tabellen. Die Prüfung
 vor dem Speichern greift auch bei einer bereits bestehenden Datenbank.
 
-Aktuell bestehen 25 Tests. Vier Tests prüfen erfolgreiche Dokumenterstellung,
+Vier Tests prüfen erfolgreiche Dokumenterstellung,
 Updates mit unveränderter ID und Erstellzeit, Löschen und das Anlegen von Notizen.
 Die weiteren Tests prüfen ungültige Eingaben, Grenzwerte,
 fehlende Commands, leere IDs, unveränderte Daten nach ungültigen Updates sowie
@@ -96,12 +114,11 @@ flowchart LR
     Vertrag --> Repository[DAL: DocumentRepository]
     Repository --> Context[PaperlessDbContext]
     Context --> DB[(PostgreSQL)]
-    WebUI[Angular: bisher Beispieldaten]
+    WebUI[Angular] --> Controller
 ```
 
 Die Pfeile zeigen den Ablauf einer Backend-Anfrage. Das Interface führt selbst
 keinen Code aus: über DI bekommt der Service ein `DocumentRepository` dafür.
-Die WebUI ist bisher noch nicht an diesen Ablauf angeschlossen.
 
 ### Beispiel: ein Dokument erstellen
 

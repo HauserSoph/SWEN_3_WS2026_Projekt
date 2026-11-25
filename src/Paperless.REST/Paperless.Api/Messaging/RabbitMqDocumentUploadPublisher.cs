@@ -19,7 +19,9 @@ public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> op
         byte[] body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(job));
         IBasicProperties properties = channel.CreateBasicProperties();
         properties.Persistent = true;
+        channel.ConfirmSelect();
         channel.BasicPublish(string.Empty, options.Queue, properties, body);
+        channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(5));
         return Task.CompletedTask;
     }
 

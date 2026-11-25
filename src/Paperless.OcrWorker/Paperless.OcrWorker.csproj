@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="RabbitMQ.Client" Version="6.8.1" />
+    <Compile Include="../Paperless.REST/Paperless.Api/Messaging/DocumentUploadJob.cs" Link="Messaging/DocumentUploadJob.cs" />
+    <Compile Include="../Paperless.REST/Paperless.Api/Messaging/RabbitMqOptions.cs" Link="Messaging/RabbitMqOptions.cs" />
+  </ItemGroup>
+</Project>

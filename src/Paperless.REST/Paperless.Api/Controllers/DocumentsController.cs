@@ -3,6 +3,7 @@ using AutoMapper;
 using Microsoft.AspNetCore.Mvc;
 using Paperless.Api.Contracts;
 using Paperless.Api.Messaging;
+using Paperless.Api.Search;
 using Paperless.Business;
 using Paperless.Domain;
 using Microsoft.Extensions.Options;
@@ -31,10 +32,13 @@ public class DocumentsController : ControllerBase
         this.rabbitMqOptions = rabbitMqOptions.Value;
     }
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<DocumentDto>>> GetAll(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<DocumentDto>>> GetAll(
+        [FromQuery] string? search, [FromServices] ElasticsearchDocumentSearch documentSearch, CancellationToken ct)
     {
         logger.LogInformation("API: GET /api/documents");
-        IReadOnlyList<Document> documents = await service.GetAllAsync(ct);
+        IReadOnlyList<Document> documents = string.IsNullOrWhiteSpace(search)
+            ? await service.GetAllAsync(ct)
+            : await documentSearch.SearchAsync(search.Trim(), ct);
         List<DocumentDto> response = new List<DocumentDto>();
         foreach (Document document in documents)
         {
@@ -70,6 +74,7 @@ public class DocumentsController : ControllerBase
     [RequestSizeLimit(50 * 1024 * 1024)]
     public async Task<ActionResult<DocumentDto>> Upload([FromForm] string title, [FromForm] IFormFile file, CancellationToken ct)
     {
+        logger.LogInformation("API: POST /api/documents (file upload)");
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
         {
             throw new BusinessValidationException("Title must contain between 1 and 200 characters.");
@@ -87,6 +92,7 @@ public class DocumentsController : ControllerBase
         string incomingPath = Path.GetFullPath(rabbitMqOptions.IncomingPath);
         Directory.CreateDirectory(incomingPath);
         string stagedFilePath = Path.Combine(incomingPath, $"{Guid.NewGuid():N}.upload");
+        Document? document = null;
         try
         {
             await using (FileStream stream = System.IO.File.Create(stagedFilePath))
@@ -94,24 +100,32 @@ public class DocumentsController : ControllerBase
                 await file.CopyToAsync(stream, ct);
             }
 
-            Document document = await service.CreateAsync(
+            document = await service.CreateAsync(
                 new CreateDocumentCommand(title, fileName), ct);
             DocumentUploadJob job = new DocumentUploadJob(
                 1, document.Id, fileName, file.ContentType ?? "application/octet-stream", file.Length, stagedFilePath);
             await uploadPublisher.PublishAsync(job, ct);
-
-            DocumentDto response = mapper.Map<DocumentDto>(document);
-            RouteValueDictionary routeValues = new RouteValueDictionary { ["id"] = document.Id };
-            return AcceptedAtAction(nameof(GetById), routeValues, response);
+            logger.LogInformation("API: Queued upload for document {DocumentId}.", document.Id);
         }
         catch
         {
-            if (System.IO.File.Exists(stagedFilePath))
+            try
             {
+                if (document is not null)
+                {
+                    await service.DeleteAsync(document.Id, CancellationToken.None);
+                }
                 System.IO.File.Delete(stagedFilePath);
+            }
+            catch (Exception cleanupException)
+            {
+                logger.LogError(cleanupException, "API: Could not clean up failed upload for document {DocumentId}.", document?.Id);
             }
             throw;
         }
+        DocumentDto response = mapper.Map<DocumentDto>(document);
+        RouteValueDictionary routeValues = new RouteValueDictionary { ["id"] = document.Id };
+        return AcceptedAtAction(nameof(GetById), routeValues, response);
     }
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<DocumentDto>> Update(Guid id, UpdateDocumentDto dto, CancellationToken ct)
