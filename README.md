@@ -19,13 +19,27 @@ Ist Elasticsearch nicht erreichbar, antwortet die Suche mit HTTP 503.
 
 Der OCR-Worker ist der Platzhalter für Sprint 3. API und Worker teilen sich
 `.data/uploads`. Neue PDFs liegen unter `.data/uploads/incoming` und werden anhand
-von Content-Type und PDF-Signatur geprüft. PDF-Inhalte werden erst mit OCR durchsuchbar.
+von Content-Type und PDF-Signatur geprüft. Ist die RabbitMQ-Warteschlange nicht erreichbar,
+antwortet der Upload mit HTTP 503. PDF-Inhalte werden erst mit OCR in Sprint 4 durchsuchbar.
 
 Die Unit-Tests einschließlich Coverage laufen mit
 `dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
 unter `tests/Paperless.UnitTests/TestResults/`. Die Tests prüfen REST-Aktionen,
 Mapping und Repository mit SQLite im Speicher. Der Worker wird mit dem
 Docker-Ablauf oben geprüft.
+
+## OCR im Worker prüfen
+
+Der Worker rendert PDF-Seiten mit Poppler und erkennt den Text mit Tesseract
+auf Deutsch und Englisch. Der lokale Prüflauf gibt den Text in Seitenreihenfolge aus.
+
+```powershell
+docker build -f src/Paperless.OcrWorker/Dockerfile -t paperless-ocr-worker .
+docker run --rm --mount "type=bind,source=$((Get-Location).Path),target=/input,readonly" paperless-ocr-worker --ocr-file /input/scan.pdf
+```
+
+Für das Beispiel liegt `scan.pdf` im Projektordner. Der Testmodus verarbeitet
+die Datei direkt und benötigt keinen laufenden RabbitMQ-Dienst.
 
 ## Grundaufbau
 

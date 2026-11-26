@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Paperless.Api.Errors;
+using Paperless.Api.Messaging;
 using Paperless.Business;
 
 namespace Paperless.UnitTests;
@@ -27,14 +28,18 @@ public class BusinessExceptionHandlerTests
         Assert.Contains(exception.Message, await reader.ReadToEndAsync());
     }
 
-    [Fact]
-    public async Task TryHandleAsync_Returns503ForUnavailableSearch()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TryHandleAsync_Returns503ForUnavailableDependency(bool search)
     {
         BusinessExceptionHandler handler = new(NullLogger<BusinessExceptionHandler>.Instance);
         DefaultHttpContext context = new();
         using MemoryStream body = new();
         context.Response.Body = body;
-        var exception = new DocumentSearchUnavailableException(new HttpRequestException("Internal host"));
+        Exception exception = search
+            ? new DocumentSearchUnavailableException(new HttpRequestException("Internal host"))
+            : new DocumentUploadQueueUnavailableException(new IOException("Internal host"));
 
         Assert.True(await handler.TryHandleAsync(context, exception, CancellationToken.None));
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);

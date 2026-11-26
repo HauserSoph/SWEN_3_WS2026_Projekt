@@ -3,8 +3,24 @@ using Microsoft.Extensions.Hosting;
 using Paperless.Contracts;
 using Paperless.OcrWorker;
 
+if (args is ["--ocr-file", var pdfPath])
+{
+    try
+    {
+        string text = await new PdfTextRecognizer().RecognizeAsync(pdfPath);
+        Console.WriteLine(text);
+        return 0;
+    }
+    catch (Exception exception) when (exception is OcrException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(exception.Message);
+        return 1;
+    }
+}
+
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 builder.Services.AddHostedService<UploadWorker>();
 await builder.Build().RunAsync();
+return 0;

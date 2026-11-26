@@ -58,12 +58,12 @@ public class DocumentUploadTests : IDisposable
     [Fact]
     public async Task Upload_PublishFails_RemovesDocumentAndFile()
     {
-        IOException failure = new IOException("RabbitMQ unavailable");
+        var failure = new DocumentUploadQueueUnavailableException(new IOException("RabbitMQ unavailable"));
         publisher.Setup(publisher => publisher.PublishAsync(
             It.Is<DocumentUploadJob>(job => job.DocumentId == document.Id && File.Exists(job.StagedFilePath)),
             It.IsAny<CancellationToken>())).ThrowsAsync(failure);
 
-        IOException result = await Assert.ThrowsAsync<IOException>(
+        var result = await Assert.ThrowsAsync<DocumentUploadQueueUnavailableException>(
             () => controller.Upload(document.Title, file, CancellationToken.None));
 
         Assert.Same(failure, result);

@@ -9,6 +9,7 @@ using Paperless.Dal;
 using Paperless.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using RabbitMQ.Client;
 public class Program
 {
     public static void Main(string[] args)
@@ -37,6 +38,18 @@ public class Program
             builder.Services.AddAutoMapper(ConfigureMapping);
             builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
             builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
+            builder.Services.AddSingleton<IConnectionFactory>(services =>
+            {
+                RabbitMqOptions options = services.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
+                return new ConnectionFactory
+                {
+                    HostName = options.Host,
+                    Port = options.Port,
+                    UserName = options.UserName,
+                    Password = options.Password,
+                    AutomaticRecoveryEnabled = false
+                };
+            });
             builder.Services.AddSingleton<IDocumentUploadPublisher, RabbitMqDocumentUploadPublisher>();
             builder.Services.AddHttpClient<ElasticsearchDocumentSearch>(client =>
             {

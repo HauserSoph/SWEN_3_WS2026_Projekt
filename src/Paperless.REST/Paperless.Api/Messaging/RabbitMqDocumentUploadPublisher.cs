@@ -2,10 +2,11 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Paperless.Contracts;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
 
 namespace Paperless.Api.Messaging;
 
-public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> options)
+public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> options, IConnectionFactory factory)
     : IDocumentUploadPublisher, IAsyncDisposable
 {
     private readonly RabbitMqOptions options = options.Value;
@@ -13,6 +14,20 @@ public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> op
     private IConnection? connection;
 
     public async Task PublishAsync(DocumentUploadJob job, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await PublishToQueueAsync(job, cancellationToken);
+        }
+        catch (Exception exception) when (exception is BrokerUnreachableException or OperationInterruptedException
+            or PublishException or IOException or TimeoutException
+            || exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new DocumentUploadQueueUnavailableException(exception);
+        }
+    }
+
+    private async Task PublishToQueueAsync(DocumentUploadJob job, CancellationToken cancellationToken)
     {
         IConnection current = await GetConnectionAsync(cancellationToken);
         var channelOptions = new CreateChannelOptions(
@@ -45,14 +60,6 @@ public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> op
                 connection = null;
             }
 
-            ConnectionFactory factory = new()
-            {
-                HostName = options.Host,
-                Port = options.Port,
-                UserName = options.UserName,
-                Password = options.Password,
-                AutomaticRecoveryEnabled = false
-            };
             connection = await factory.CreateConnectionAsync(ct);
             return connection;
         }
