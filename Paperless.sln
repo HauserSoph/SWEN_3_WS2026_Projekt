@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.UnitTests", "test
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.OcrWorker", "src\Paperless.OcrWorker\Paperless.OcrWorker.csproj", "{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.Contracts", "src\Paperless.Contracts\Paperless.Contracts.csproj", "{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -103,6 +105,18 @@ Global
 		{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D}.Release|x64.Build.0 = Release|Any CPU
 		{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D}.Release|x86.ActiveCfg = Release|Any CPU
 		{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D}.Release|x86.Build.0 = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|x64.Build.0 = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Debug|x86.Build.0 = Debug|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x64.ActiveCfg = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x64.Build.0 = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x86.ActiveCfg = Release|Any CPU
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -115,5 +129,6 @@ Global
 		{D298DBDF-A136-4FFA-AB64-28013875EFE2} = {F0F7FB42-6C83-4162-856D-BD0DD2D63C26}
 		{7531EB3E-64B8-46D8-8643-A1F1CFC51120} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

@@ -9,7 +9,7 @@ using Paperless.Api.Contracts;
 using Paperless.Api.Controllers;
 using Paperless.Api.Mapping;
 using Paperless.Api.Messaging;
-using Paperless.Api.Search;
+using Paperless.Contracts;
 using Paperless.Business;
 using Paperless.Dal;
 using Paperless.Domain;
@@ -19,10 +19,9 @@ namespace Paperless.UnitTests;
 public class DocumentPersistenceTests : IDisposable
 {
     private readonly SqliteConnection connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
-    private readonly HttpClient httpClient = new HttpClient();
     private readonly PaperlessDbContext db;
     private readonly DocumentsController controller;
-    private readonly ElasticsearchDocumentSearch search;
+    private readonly Mock<IDocumentSearch> search = new();
 
     public DocumentPersistenceTests()
     {
@@ -38,8 +37,7 @@ public class DocumentPersistenceTests : IDisposable
         mapping.AssertConfigurationIsValid();
         controller = new DocumentsController(
             service, mapping.CreateMapper(), NullLogger<DocumentsController>.Instance,
-            Mock.Of<IDocumentUploadPublisher>(), Options.Create(new RabbitMqOptions()));
-        search = new ElasticsearchDocumentSearch(httpClient, service, NullLogger<ElasticsearchDocumentSearch>.Instance);
+            Mock.Of<IDocumentUploadPublisher>(), Options.Create(new StorageOptions()), search.Object);
     }
 
     [Fact]
@@ -83,7 +81,7 @@ public class DocumentPersistenceTests : IDisposable
     {
         Document document = await SeedDocumentAsync();
 
-        ActionResult<IReadOnlyList<DocumentDto>> result = await controller.GetAll(null, search, CancellationToken.None);
+        ActionResult<IReadOnlyList<DocumentDto>> result = await controller.GetAll(null, CancellationToken.None);
 
         var documents = Assert.IsAssignableFrom<IReadOnlyList<DocumentDto>>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(document.Id, Assert.Single(documents).Id);
@@ -151,9 +149,17 @@ public class DocumentPersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Search_ReturnsNoResultsWhenDatabaseIsEmpty()
+    public async Task GetAll_DelegatesSearchToInjectedService()
     {
-        Assert.Empty(await search.SearchAsync("Rechnung", CancellationToken.None));
+        Document match = new Document { Id = Guid.NewGuid(), Title = "Rechnung", FileName = "rechnung.pdf" };
+        search.Setup(service => service.SearchAsync("Rechnung", CancellationToken.None))
+            .ReturnsAsync(new[] { match });
+
+        var result = await controller.GetAll(" Rechnung ", CancellationToken.None);
+
+        var documents = Assert.IsAssignableFrom<IReadOnlyList<DocumentDto>>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(match.Id, Assert.Single(documents).Id);
+        search.Verify(service => service.SearchAsync("Rechnung", CancellationToken.None), Times.Once);
     }
 
     private async Task<Document> SeedDocumentAsync()
@@ -188,7 +194,6 @@ public class DocumentPersistenceTests : IDisposable
 
     public void Dispose()
     {
-        httpClient.Dispose();
         db.Dispose();
         connection.Dispose();
     }

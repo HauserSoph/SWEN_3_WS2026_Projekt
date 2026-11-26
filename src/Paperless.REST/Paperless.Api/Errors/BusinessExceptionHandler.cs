@@ -29,6 +29,12 @@ public class BusinessExceptionHandler : IExceptionHandler
             status = StatusCodes.Status404NotFound;
             title = "Document not found";
         }
+        else if (exception is DocumentSearchUnavailableException)
+        {
+            status = StatusCodes.Status503ServiceUnavailable;
+            title = "Search unavailable";
+            logger.LogWarning(exception, "Elasticsearch search failed.");
+        }
         else
         {
             logger.LogError(exception, "Error: API request failed");

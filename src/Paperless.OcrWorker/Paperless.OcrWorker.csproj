@@ -3,9 +3,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="RabbitMQ.Client" Version="6.8.1" />
-    <Compile Include="../Paperless.REST/Paperless.Api/Messaging/DocumentUploadJob.cs" Link="Messaging/DocumentUploadJob.cs" />
-    <Compile Include="../Paperless.REST/Paperless.Api/Messaging/RabbitMqOptions.cs" Link="Messaging/RabbitMqOptions.cs" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.3" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.2.2" />
+    <ProjectReference Include="../Paperless.Contracts/Paperless.Contracts.csproj" />
   </ItemGroup>
 </Project>

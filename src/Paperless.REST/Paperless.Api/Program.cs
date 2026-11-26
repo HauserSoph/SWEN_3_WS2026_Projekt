@@ -6,6 +6,7 @@ using Paperless.Api.Messaging;
 using Paperless.Api.Search;
 using Paperless.Business;
 using Paperless.Dal;
+using Paperless.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 public class Program
@@ -35,12 +36,16 @@ public class Program
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddAutoMapper(ConfigureMapping);
             builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
+            builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
             builder.Services.AddSingleton<IDocumentUploadPublisher, RabbitMqDocumentUploadPublisher>();
             builder.Services.AddHttpClient<ElasticsearchDocumentSearch>(client =>
             {
                 client.BaseAddress = new Uri(builder.Configuration["Elasticsearch:Url"] ?? "http://localhost:9200");
                 client.Timeout = TimeSpan.FromSeconds(15);
             });
+            builder.Services.AddTransient<IDocumentSearch>(services => services.GetRequiredService<ElasticsearchDocumentSearch>());
+            builder.Services.AddScoped<DocumentIndexQueue>();
+            builder.Services.AddHostedService<DocumentIndexWorker>();
             // Scoped bedeutet: innerhalb einer Anfrage dieselbe Instanz.
             // Der DbContext und das Repository haben dieselbe Lebensdauer.
             builder.Services.AddScoped<IDocumentService, DocumentService>();

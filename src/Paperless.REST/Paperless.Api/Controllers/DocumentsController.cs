@@ -3,7 +3,8 @@ using AutoMapper;
 using Microsoft.AspNetCore.Mvc;
 using Paperless.Api.Contracts;
 using Paperless.Api.Messaging;
-using Paperless.Api.Search;
+using Paperless.Contracts;
+using System.Net.Http.Headers;
 using Paperless.Business;
 using Paperless.Domain;
 using Microsoft.Extensions.Options;
@@ -21,19 +22,21 @@ public class DocumentsController : ControllerBase
     private readonly IDocumentService service;
     private readonly IMapper mapper;
     private readonly IDocumentUploadPublisher uploadPublisher;
-    private readonly RabbitMqOptions rabbitMqOptions;
+    private readonly StorageOptions storageOptions;
+    private readonly IDocumentSearch documentSearch;
     public DocumentsController(IDocumentService service, IMapper mapper, ILogger<DocumentsController> logger,
-        IDocumentUploadPublisher uploadPublisher, IOptions<RabbitMqOptions> rabbitMqOptions)
+        IDocumentUploadPublisher uploadPublisher, IOptions<StorageOptions> storageOptions, IDocumentSearch documentSearch)
     {
         this.logger = logger;
         this.service = service;
         this.mapper = mapper;
         this.uploadPublisher = uploadPublisher;
-        this.rabbitMqOptions = rabbitMqOptions.Value;
+        this.storageOptions = storageOptions.Value;
+        this.documentSearch = documentSearch;
     }
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<DocumentDto>>> GetAll(
-        [FromQuery] string? search, [FromServices] ElasticsearchDocumentSearch documentSearch, CancellationToken ct)
+        [FromQuery] string? search, CancellationToken ct)
     {
         logger.LogInformation("API: GET /api/documents");
         IReadOnlyList<Document> documents = string.IsNullOrWhiteSpace(search)
@@ -72,24 +75,35 @@ public class DocumentsController : ControllerBase
     [HttpPost]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
-    public async Task<ActionResult<DocumentDto>> Upload([FromForm] string title, [FromForm] IFormFile file, CancellationToken ct)
+    public async Task<ActionResult<DocumentDto>> Upload([FromForm] string? title, [FromForm] IFormFile file, CancellationToken ct)
     {
         logger.LogInformation("API: POST /api/documents (file upload)");
-        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
-        {
-            throw new BusinessValidationException("Title must contain between 1 and 200 characters.");
-        }
         if (file == null || file.Length == 0)
         {
             throw new BusinessValidationException("A non-empty file is required.");
         }
-        if (file.FileName.Length > 255)
+        const string pdfContentType = "application/pdf";
+        if (!MediaTypeHeaderValue.TryParse(file.ContentType, out MediaTypeHeaderValue? mediaType)
+            || !string.Equals(mediaType.MediaType, pdfContentType, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessValidationException("The file must have content type application/pdf.");
+        }
+
+        await using Stream source = file.OpenReadStream();
+        byte[] signature = new byte[4];
+        if (await source.ReadAtLeastAsync(signature, signature.Length, false, ct) != signature.Length
+            || !signature.AsSpan().SequenceEqual("%PDF"u8))
+        {
+            throw new BusinessValidationException("The file must start with a PDF signature.");
+        }
+
+        string fileName = Path.GetFileName(file.FileName.Replace('\\', '/')).Trim();
+        if (fileName.Length is 0 or > 255)
         {
             throw new BusinessValidationException("File name must contain between 1 and 255 characters.");
         }
 
-        string fileName = Path.GetFileName(file.FileName);
-        string incomingPath = Path.GetFullPath(rabbitMqOptions.IncomingPath);
+        string incomingPath = Path.GetFullPath(storageOptions.IncomingPath);
         Directory.CreateDirectory(incomingPath);
         string stagedFilePath = Path.Combine(incomingPath, $"{Guid.NewGuid():N}.upload");
         Document? document = null;
@@ -97,13 +111,14 @@ public class DocumentsController : ControllerBase
         {
             await using (FileStream stream = System.IO.File.Create(stagedFilePath))
             {
-                await file.CopyToAsync(stream, ct);
+                await stream.WriteAsync(signature, ct);
+                await source.CopyToAsync(stream, ct);
             }
 
             document = await service.CreateAsync(
                 new CreateDocumentCommand(title, fileName), ct);
             DocumentUploadJob job = new DocumentUploadJob(
-                1, document.Id, fileName, file.ContentType ?? "application/octet-stream", file.Length, stagedFilePath);
+                1, document.Id, fileName, pdfContentType, file.Length, stagedFilePath);
             await uploadPublisher.PublishAsync(job, ct);
             logger.LogInformation("API: Queued upload for document {DocumentId}.", document.Id);
         }

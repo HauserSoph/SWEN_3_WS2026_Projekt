@@ -9,6 +9,7 @@ using Paperless.Api.Controllers;
 using Paperless.Api.Messaging;
 using Paperless.Business;
 using Paperless.Domain;
+using Paperless.Contracts;
 
 namespace Paperless.UnitTests;
 
@@ -30,7 +31,7 @@ public class DocumentUploadTests : IDisposable
         service.Setup(service => service.DeleteAsync(document.Id, CancellationToken.None)).Returns(Task.CompletedTask);
         controller = new DocumentsController(
             service.Object, Mock.Of<IMapper>(), NullLogger<DocumentsController>.Instance, publisher.Object,
-            Options.Create(new RabbitMqOptions { IncomingPath = incoming.FullName }));
+            Options.Create(new StorageOptions { IncomingPath = incoming.FullName }), Mock.Of<IDocumentSearch>());
         file = new FormFile(content, 0, content.Length, "file", document.FileName)
         {
             Headers = new HeaderDictionary(),
@@ -70,6 +71,28 @@ public class DocumentUploadTests : IDisposable
         service.Verify(service => service.DeleteAsync(document.Id, CancellationToken.None), Times.Once);
         publisher.Verify(publisher => publisher.PublishAsync(
             It.IsAny<DocumentUploadJob>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("text/plain", "%PDF", "content type")]
+    [InlineData("application/pdf", "plain text", "signature")]
+    [InlineData("application/pdf", "%PD", "signature")]
+    public async Task Upload_RejectsInvalidPdfBeforeStaging(string contentType, string bytes, string expectedError)
+    {
+        using MemoryStream input = new(System.Text.Encoding.UTF8.GetBytes(bytes));
+        FormFile invalid = new(input, 0, input.Length, "file", "rechnung.pdf")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = contentType
+        };
+
+        BusinessValidationException exception = await Assert.ThrowsAsync<BusinessValidationException>(
+            () => controller.Upload(document.Title, invalid, CancellationToken.None));
+
+        Assert.Contains(expectedError, exception.Message);
+        Assert.Empty(incoming.GetFiles());
+        service.VerifyNoOtherCalls();
+        publisher.VerifyNoOtherCalls();
     }
 
     public void Dispose()

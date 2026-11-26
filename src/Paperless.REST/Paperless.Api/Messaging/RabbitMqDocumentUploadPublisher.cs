@@ -1,39 +1,73 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Paperless.Contracts;
 using RabbitMQ.Client;
 
 namespace Paperless.Api.Messaging;
 
-public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> options) : IDocumentUploadPublisher
+public sealed class RabbitMqDocumentUploadPublisher(IOptions<RabbitMqOptions> options)
+    : IDocumentUploadPublisher, IAsyncDisposable
 {
     private readonly RabbitMqOptions options = options.Value;
+    private readonly SemaphoreSlim connectionLock = new(1);
+    private IConnection? connection;
 
-    public Task PublishAsync(DocumentUploadJob job, CancellationToken cancellationToken = default)
+    public async Task PublishAsync(DocumentUploadJob job, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        ConnectionFactory factory = CreateFactory();
-        using IConnection connection = factory.CreateConnection();
-        using IModel channel = connection.CreateModel();
-        channel.QueueDeclare(options.Queue, durable: true, exclusive: false, autoDelete: false);
-        byte[] body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(job));
-        IBasicProperties properties = channel.CreateBasicProperties();
-        properties.Persistent = true;
-        channel.ConfirmSelect();
-        channel.BasicPublish(string.Empty, options.Queue, properties, body);
-        channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(5));
-        return Task.CompletedTask;
+        IConnection current = await GetConnectionAsync(cancellationToken);
+        var channelOptions = new CreateChannelOptions(
+            publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
+        await using IChannel channel = await current.CreateChannelAsync(channelOptions, cancellationToken);
+        await channel.QueueDeclareAsync(options.Queue, durable: true, exclusive: false, autoDelete: false,
+            cancellationToken: cancellationToken);
+
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(job);
+        BasicProperties properties = new() { Persistent = true };
+        using CancellationTokenSource confirmation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        confirmation.CancelAfter(TimeSpan.FromSeconds(5));
+        await channel.BasicPublishAsync(string.Empty, options.Queue, mandatory: true, properties, body,
+            confirmation.Token);
     }
 
-    internal ConnectionFactory CreateFactory()
+    private async Task<IConnection> GetConnectionAsync(CancellationToken ct)
     {
-        return new ConnectionFactory
+        await connectionLock.WaitAsync(ct);
+        try
         {
-            HostName = options.Host,
-            Port = options.Port,
-            UserName = options.UserName,
-            Password = options.Password,
-            DispatchConsumersAsync = false
-        };
+            if (connection is { IsOpen: true })
+            {
+                return connection;
+            }
+
+            if (connection is not null)
+            {
+                await connection.DisposeAsync();
+                connection = null;
+            }
+
+            ConnectionFactory factory = new()
+            {
+                HostName = options.Host,
+                Port = options.Port,
+                UserName = options.UserName,
+                Password = options.Password,
+                AutomaticRecoveryEnabled = false
+            };
+            connection = await factory.CreateConnectionAsync(ct);
+            return connection;
+        }
+        finally
+        {
+            connectionLock.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (connection is not null)
+        {
+            await connection.DisposeAsync();
+        }
+        connectionLock.Dispose();
     }
 }

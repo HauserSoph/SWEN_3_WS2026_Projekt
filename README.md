@@ -9,11 +9,17 @@ Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Received document … for OCR` mit der Dokument-ID und bestätigt die RabbitMQ-Nachricht.
 4. Im Dashboard nach einem Wort aus dem Titel oder Dateinamen suchen, etwa `RECHNUNG` und danach `rechnung`. Beide Eingaben sollen zum selben Dokument führen. Eine leere Suche zeigt die normale Dokumentliste.
 
-Die Suche übernimmt die aktuellen Titel und Dateinamen aus PostgreSQL bei jeder
-Suchanfrage in einen Elasticsearch-Index. Dadurch sind auch bereits vorhandene
-Datensätze beim ersten Suchen auffindbar. Die Ergebnisse sind auf 100 Treffer
-begrenzt. Der Worker ist der Platzhalter für Sprint 3. Die PDF-Dateien liegen
-unter `.data/uploads/incoming`. PDF-Inhalte werden erst mit OCR durchsuchbar.
+Die API fragt für die Suche den Elasticsearch-Index ab und liefert bis zu 100
+Treffer. Beim Start werden vorhandene Dokumente für die Indexierung eingereiht.
+Beim Anlegen, Ändern und Löschen speichert PostgreSQL die Indexänderung in derselben
+Transaktion wie die Dokumentänderung. Ein Hintergrunddienst arbeitet die Änderungen
+stapelweise ab und wiederholt fehlgeschlagene Versuche. Bis zum nächsten
+Index-Refresh können Suchergebnisse kurz hinter dem Datenbankstand liegen.
+Ist Elasticsearch nicht erreichbar, antwortet die Suche mit HTTP 503.
+
+Der OCR-Worker ist der Platzhalter für Sprint 3. API und Worker teilen sich
+`.data/uploads`. Neue PDFs liegen unter `.data/uploads/incoming` und werden anhand
+von Content-Type und PDF-Signatur geprüft. PDF-Inhalte werden erst mit OCR durchsuchbar.
 
 Die Unit-Tests einschließlich Coverage laufen mit
 `dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
@@ -80,8 +86,9 @@ Die API-Routen sind `GET /api/documents`, `GET /api/documents/{id}`, `POST /api/
 Das Startprofil `http` auswählen und mit F5 starten.
 Dann [http://localhost:5257/health](http://localhost:5257/health) öffnen.
 
-Für Dokument-Anfragen braucht dieser direkte Start PostgreSQL unter `localhost:5432`
-mit den Einstellungen aus `appsettings.json`.
+Die API braucht schon beim Start PostgreSQL unter `localhost:5432` mit den
+Einstellungen aus `appsettings.json`. Für die Suche verwendet sie standardmäßig
+Elasticsearch unter `http://localhost:9200`.
 Der aktuelle Compose-Datenbankdienst gibt diesen Port nicht an Windows frei.
 Deshalb ist ein nur im Compose-Netz laufendes PostgreSQL für diesen lokalen Start nicht ausreichend.
 
@@ -173,12 +180,11 @@ Für Routing und Formulare der WebUI steht der Ablauf in
 
 ## Was wir bisher daraus gelernt haben
 
-`/health` zeigt, dass die API läuft. Es zeigt noch nicht, dass PostgreSQL
-funktioniert, weil das Repository erst für eine Dokument-Anfrage erzeugt wird.
-Die Tabellenprüfung im Repository legt Tabellen nur an, wenn noch gar keine
-vorhanden sind. Sie ersetzt keine Migrationen und ergänzt auch keine teilweise
-fehlenden Tabellen. Für Änderungen an einer bestehenden Datenbank brauchen wir
-noch einen geregelten Ablauf.
+`/health` bestätigt, dass die API antwortet. Beim Start initialisiert die API die
+Dokumenttabellen für eine leere Datenbank und installiert die Warteschlange für die
+Indexierung auch in bestehenden Datenbanken. Dafür braucht der PostgreSQL-Benutzer
+die Berechtigung, Tabellen, Funktionen und Trigger anzulegen. Die Tabellenprüfung
+des Repositorys ergänzt keine teilweise fehlenden Dokumenttabellen.
 
 Die bisherigen Tests prüfen vor allem Business-Regeln und Validierung.
 Mit `Setup` legen wir fest, was das Mock-Repository zurückgibt; mit `Verify`

@@ -28,6 +28,22 @@ public class BusinessExceptionHandlerTests
     }
 
     [Fact]
+    public async Task TryHandleAsync_Returns503ForUnavailableSearch()
+    {
+        BusinessExceptionHandler handler = new(NullLogger<BusinessExceptionHandler>.Instance);
+        DefaultHttpContext context = new();
+        using MemoryStream body = new();
+        context.Response.Body = body;
+        var exception = new DocumentSearchUnavailableException(new HttpRequestException("Internal host"));
+
+        Assert.True(await handler.TryHandleAsync(context, exception, CancellationToken.None));
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        body.Position = 0;
+        using StreamReader reader = new(body);
+        Assert.DoesNotContain("Internal host", await reader.ReadToEndAsync());
+    }
+
+    [Fact]
     public async Task TryHandleAsync_LeavesUnexpectedErrorForDefaultHandler()
     {
         BusinessExceptionHandler handler = new BusinessExceptionHandler(NullLogger<BusinessExceptionHandler>.Instance);

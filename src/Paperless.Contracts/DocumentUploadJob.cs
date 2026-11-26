@@ -1,4 +1,4 @@
-namespace Paperless.Api.Messaging;
+namespace Paperless.Contracts;
 
 public sealed record DocumentUploadJob(
     int Version,

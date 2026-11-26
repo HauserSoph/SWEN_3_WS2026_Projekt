@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Paperless.Api.Messaging;
+using Paperless.Contracts;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
@@ -27,13 +27,14 @@ public sealed class UploadWorker(IOptions<RabbitMqOptions> options, ILogger<Uplo
         {
             try
             {
-                using IConnection connection = factory.CreateConnection();
-                using IModel channel = connection.CreateModel();
-                channel.QueueDeclare(settings.Queue, durable: true, exclusive: false, autoDelete: false);
-                channel.BasicQos(0, 1, false);
-                EventingBasicConsumer consumer = new EventingBasicConsumer(channel);
-                consumer.Received += (_, delivery) => Process(channel, delivery);
-                channel.BasicConsume(settings.Queue, autoAck: false, consumer);
+                await using IConnection connection = await factory.CreateConnectionAsync(ct);
+                await using IChannel channel = await connection.CreateChannelAsync(cancellationToken: ct);
+                await channel.QueueDeclareAsync(settings.Queue, durable: true, exclusive: false, autoDelete: false,
+                    cancellationToken: ct);
+                await channel.BasicQosAsync(0, 1, global: false, cancellationToken: ct);
+                AsyncEventingBasicConsumer consumer = new(channel);
+                consumer.ReceivedAsync += (_, delivery) => ProcessAsync(channel, delivery);
+                await channel.BasicConsumeAsync(settings.Queue, autoAck: false, consumer, ct);
                 logger.LogInformation("OCR worker: Listening on queue {Queue}.", settings.Queue);
 
                 while (connection.IsOpen && channel.IsOpen)
@@ -51,7 +52,7 @@ public sealed class UploadWorker(IOptions<RabbitMqOptions> options, ILogger<Uplo
         }
     }
 
-    private void Process(IModel channel, BasicDeliverEventArgs delivery)
+    private async Task ProcessAsync(IChannel channel, BasicDeliverEventArgs delivery)
     {
         DocumentUploadJob? job;
         try
@@ -61,18 +62,18 @@ public sealed class UploadWorker(IOptions<RabbitMqOptions> options, ILogger<Uplo
         catch (JsonException exception)
         {
             logger.LogWarning(exception, "OCR worker: Rejected an invalid upload message.");
-            channel.BasicReject(delivery.DeliveryTag, requeue: false);
+            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, delivery.CancellationToken);
             return;
         }
 
         if (job is null || job.Version != 1 || job.DocumentId == Guid.Empty)
         {
             logger.LogWarning("OCR worker: Rejected an unsupported upload message.");
-            channel.BasicReject(delivery.DeliveryTag, requeue: false);
+            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, delivery.CancellationToken);
             return;
         }
 
         logger.LogInformation("OCR worker: Received document {DocumentId} for OCR.", job.DocumentId);
-        channel.BasicAck(delivery.DeliveryTag, multiple: false);
+        await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, delivery.CancellationToken);
     }
 }

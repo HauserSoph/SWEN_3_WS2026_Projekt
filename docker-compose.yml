@@ -27,20 +27,26 @@ services:
       RabbitMQ__Port: 5672
       RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
       RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
-      RabbitMQ__IncomingPath: /app/uploads/incoming
-      RabbitMQ__ProcessedPath: /app/uploads/processed
+      Storage__IncomingPath: /app/uploads/incoming
+      Storage__ProcessedPath: /app/uploads/processed
       Elasticsearch__Url: http://elasticsearch:9200
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
 
   ocr-worker:
     build:
       context: .
       dockerfile: src/Paperless.OcrWorker/Dockerfile
+    volumes:
+      - ./.data/uploads:/app/uploads:rw
     environment:
+      Storage__IncomingPath: /app/uploads/incoming
+      Storage__ProcessedPath: /app/uploads/processed
       RabbitMQ__Host: rabbitmq
       RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
       RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
@@ -54,6 +60,14 @@ services:
       discovery.type: single-node
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   webui:
     build: 
@@ -69,7 +83,7 @@ services:
         condition: service_started
 
   rabbitmq:
-    image: rabbitmq:4.2-rc-management-alpine
+    image: rabbitmq:4.2.9-management-alpine
     ports:
       - 9093:15672 # management UI
     environment:
@@ -83,3 +97,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+
+volumes:
+  elasticsearch-data:
