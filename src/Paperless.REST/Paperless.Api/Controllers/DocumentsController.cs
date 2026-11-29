@@ -7,7 +7,6 @@ using Paperless.Contracts;
 using System.Net.Http.Headers;
 using Paperless.Business;
 using Paperless.Domain;
-using Microsoft.Extensions.Options;
 
 namespace Paperless.Api.Controllers;
 // ApiController prüft die DTO-Attribute vor dem Methodenaufruf und liefert bei Fehlern 400.
@@ -22,16 +21,16 @@ public class DocumentsController : ControllerBase
     private readonly IDocumentService service;
     private readonly IMapper mapper;
     private readonly IDocumentUploadPublisher uploadPublisher;
-    private readonly StorageOptions storageOptions;
+    private readonly IDocumentObjectStorage objectStorage;
     private readonly IDocumentSearch documentSearch;
     public DocumentsController(IDocumentService service, IMapper mapper, ILogger<DocumentsController> logger,
-        IDocumentUploadPublisher uploadPublisher, IOptions<StorageOptions> storageOptions, IDocumentSearch documentSearch)
+        IDocumentUploadPublisher uploadPublisher, IDocumentObjectStorage objectStorage, IDocumentSearch documentSearch)
     {
         this.logger = logger;
         this.service = service;
         this.mapper = mapper;
         this.uploadPublisher = uploadPublisher;
-        this.storageOptions = storageOptions.Value;
+        this.objectStorage = objectStorage;
         this.documentSearch = documentSearch;
     }
     [HttpGet]
@@ -103,22 +102,14 @@ public class DocumentsController : ControllerBase
             throw new BusinessValidationException("File name must contain between 1 and 255 characters.");
         }
 
-        string incomingPath = Path.GetFullPath(storageOptions.IncomingPath);
-        Directory.CreateDirectory(incomingPath);
-        string stagedFilePath = Path.Combine(incomingPath, $"{Guid.NewGuid():N}.upload");
-        Document? document = null;
+        source.Position = 0;
+        Document document = await service.CreateAsync(new CreateDocumentCommand(title, fileName), ct);
+        string objectKey = DocumentUploadJob.PdfKey(document.Id);
         try
         {
-            await using (FileStream stream = System.IO.File.Create(stagedFilePath))
-            {
-                await stream.WriteAsync(signature, ct);
-                await source.CopyToAsync(stream, ct);
-            }
-
-            document = await service.CreateAsync(
-                new CreateDocumentCommand(title, fileName), ct);
+            await objectStorage.PutAsync(objectKey, source, file.Length, pdfContentType, ct);
             DocumentUploadJob job = new DocumentUploadJob(
-                1, document.Id, fileName, pdfContentType, file.Length, stagedFilePath);
+                2, document.Id, fileName, pdfContentType, file.Length, ObjectKey: objectKey);
             await uploadPublisher.PublishAsync(job, ct);
             logger.LogInformation("API: Queued upload for document {DocumentId}.", document.Id);
         }
@@ -126,15 +117,21 @@ public class DocumentsController : ControllerBase
         {
             try
             {
-                if (document is not null)
-                {
-                    await service.DeleteAsync(document.Id, CancellationToken.None);
-                }
-                System.IO.File.Delete(stagedFilePath);
+                await service.DeleteAsync(document.Id, CancellationToken.None);
             }
             catch (Exception cleanupException)
             {
-                logger.LogError(cleanupException, "API: Could not clean up failed upload for document {DocumentId}.", document?.Id);
+                logger.LogError(cleanupException, "API: Could not clean up failed upload for document {DocumentId}.", document.Id);
+            }
+
+            try
+            {
+                using CancellationTokenSource cleanupTimeout = new(TimeSpan.FromSeconds(10));
+                await objectStorage.RemoveAsync(objectKey, cleanupTimeout.Token);
+            }
+            catch (Exception cleanupException)
+            {
+                logger.LogError(cleanupException, "API: Could not remove failed upload {ObjectKey}.", objectKey);
             }
             throw;
         }

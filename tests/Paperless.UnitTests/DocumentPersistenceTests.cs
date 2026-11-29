@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
 using Paperless.Api.Contracts;
 using Paperless.Api.Controllers;
@@ -37,7 +36,7 @@ public class DocumentPersistenceTests : IDisposable
         mapping.AssertConfigurationIsValid();
         controller = new DocumentsController(
             service, mapping.CreateMapper(), NullLogger<DocumentsController>.Instance,
-            Mock.Of<IDocumentUploadPublisher>(), Options.Create(new StorageOptions()), search.Object);
+            Mock.Of<IDocumentUploadPublisher>(), Mock.Of<IDocumentObjectStorage>(), search.Object);
     }
 
     [Fact]

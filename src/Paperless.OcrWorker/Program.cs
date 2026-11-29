@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Paperless.Contracts;
 using Paperless.OcrWorker;
 
@@ -21,6 +22,9 @@ if (args is ["--ocr-file", var pdfPath])
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
+builder.Services.AddSingleton<IDocumentObjectStorage>(services =>
+    new MinioDocumentObjectStorage(services.GetRequiredService<IOptions<StorageOptions>>().Value));
+builder.Services.AddSingleton<PdfTextRecognizer>();
 builder.Services.AddHostedService<UploadWorker>();
 await builder.Build().RunAsync();
 return 0;

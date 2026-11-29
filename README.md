@@ -6,7 +6,7 @@ Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 
 1. `docker compose up --build -d` im Projektordner ausführen.
 2. Unter `http://localhost/` im Dashboard einen Titel eingeben, ein PDF auswählen und auf **Dokument erstellen** klicken.
-3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Received document … for OCR` mit der Dokument-ID und bestätigt die RabbitMQ-Nachricht.
+3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Stored OCR text for document …` mit der Dokument-ID, sobald der erkannte Text in MinIO gespeichert ist.
 4. Im Dashboard nach einem Wort aus dem Titel oder Dateinamen suchen, etwa `RECHNUNG` und danach `rechnung`. Beide Eingaben sollen zum selben Dokument führen. Eine leere Suche zeigt die normale Dokumentliste.
 
 Die API fragt für die Suche den Elasticsearch-Index ab und liefert bis zu 100
@@ -17,10 +17,17 @@ stapelweise ab und wiederholt fehlgeschlagene Versuche. Bis zum nächsten
 Index-Refresh können Suchergebnisse kurz hinter dem Datenbankstand liegen.
 Ist Elasticsearch nicht erreichbar, antwortet die Suche mit HTTP 503.
 
-Der OCR-Worker ist der Platzhalter für Sprint 3. API und Worker teilen sich
-`.data/uploads`. Neue PDFs liegen unter `.data/uploads/incoming` und werden anhand
-von Content-Type und PDF-Signatur geprüft. Ist die RabbitMQ-Warteschlange nicht erreichbar,
-antwortet der Upload mit HTTP 503. PDF-Inhalte werden erst mit OCR in Sprint 4 durchsuchbar.
+Die API prüft Content-Type und PDF-Signatur und speichert das Original als
+`originals/<Dokument-ID ohne Bindestriche>.pdf` im MinIO-Bucket `paperless`.
+Der OCR-Worker holt das PDF anhand der RabbitMQ-Nachricht und speichert den
+erkannten Text als `ocr/<Dokument-ID ohne Bindestriche>.txt` im selben Bucket.
+Die Suche verwendet derzeit Titel und Dateinamen.
+
+Compose richtet den Bucket beim Start ein und speichert MinIO-Daten im Volume
+`minio-data`. Die Zugangsdaten lassen sich über `MINIO_ROOT_USER` und
+`MINIO_ROOT_PASSWORD` setzen. Ist MinIO oder RabbitMQ nicht erreichbar, antwortet
+der Upload mit HTTP 503. Der Worker kann noch ausstehende ältere Nachrichten
+mit Dateien aus `.data/uploads/incoming` verarbeiten.
 
 Die Unit-Tests einschließlich Coverage laufen mit
 `dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
@@ -45,7 +52,7 @@ die Datei direkt und benötigt keinen laufenden RabbitMQ-Dienst.
 
 Die REST-API verwendet Business-Logik, Dependency Injection und AutoMapper.
 Das Repository speichert Dokumentmetadaten und Notizen in PostgreSQL.
-Beim PDF-Upload legt die API die Datei zusätzlich im Upload-Verzeichnis ab.
+Beim PDF-Upload speichert die API die Datei zusätzlich in MinIO.
 
 ## Backend-Tests und Validierung
 

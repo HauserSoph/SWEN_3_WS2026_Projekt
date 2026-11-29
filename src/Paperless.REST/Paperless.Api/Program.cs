@@ -38,6 +38,8 @@ public class Program
             builder.Services.AddAutoMapper(ConfigureMapping);
             builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMQ"));
             builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
+            builder.Services.AddSingleton<IDocumentObjectStorage>(services =>
+                new MinioDocumentObjectStorage(services.GetRequiredService<IOptions<StorageOptions>>().Value));
             builder.Services.AddSingleton<IConnectionFactory>(services =>
             {
                 RabbitMqOptions options = services.GetRequiredService<IOptions<RabbitMqOptions>>().Value;

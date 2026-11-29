@@ -6,4 +6,9 @@ public sealed record DocumentUploadJob(
     string FileName,
     string ContentType,
     long Length,
-    string StagedFilePath);
+    string? StagedFilePath = null,
+    string? ObjectKey = null)
+{
+    public static string PdfKey(Guid documentId) => $"originals/{documentId:N}.pdf";
+    public static string OcrKey(Guid documentId) => $"ocr/{documentId:N}.txt";
+}

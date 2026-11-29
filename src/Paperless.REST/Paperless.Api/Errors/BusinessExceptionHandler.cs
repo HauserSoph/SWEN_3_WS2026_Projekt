@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Paperless.Business;
 using Paperless.Api.Messaging;
+using Paperless.Contracts;
 
 namespace Paperless.Api.Errors;
 public class BusinessExceptionHandler : IExceptionHandler
@@ -35,6 +36,12 @@ public class BusinessExceptionHandler : IExceptionHandler
             status = StatusCodes.Status503ServiceUnavailable;
             title = "Search unavailable";
             logger.LogWarning(exception, "Elasticsearch search failed.");
+        }
+        else if (exception is DocumentStorageUnavailableException)
+        {
+            status = StatusCodes.Status503ServiceUnavailable;
+            title = "Document storage unavailable";
+            logger.LogWarning(exception, "Could not store the uploaded document.");
         }
         else if (exception is DocumentUploadQueueUnavailableException)
         {
