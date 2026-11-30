@@ -9,4 +9,5 @@ public class Document
     [Required, StringLength(255)]
     public string FileName { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; }
+    public OcrStatus OcrStatus { get; set; }
 }

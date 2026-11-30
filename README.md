@@ -1,13 +1,78 @@
 # Paperless
 
+[http://localhost/](http://localhost/)
+
 Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 
-## Unser Stand für Sprint 1
+## PDF-Upload und Suche prüfen
 
-Wir haben versucht, REST, Business-Logik, IoC und Mapping umzusetzen.
-Bisher geht es um Dokument-Metadaten und Notizen, noch nicht um PDF-Dateiinhalte.
-Die DAL und die Registrierung des Repositorys sind inzwischen im Code vorhanden.
-Ob alles mit der echten Datenbank zusammenspielt, müssen wir noch gemeinsam prüfen.
+1. `docker compose up --build -d` im Projektordner ausführen.
+2. Unter `http://localhost/` im Dashboard einen Titel eingeben, ein PDF auswählen und auf **Dokument erstellen** klicken.
+3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Indexed OCR text for document …` mit der Dokument-ID, sobald der erkannte Text in Elasticsearch gespeichert ist.
+4. Im Dashboard nach einem Wort suchen, das nur im PDF-Inhalt vorkommt. Das hochgeladene Dokument soll in den Treffern erscheinen. Die Suche nach Titel und Dateinamen funktioniert weiterhin. Eine leere Suche zeigt die normale Dokumentliste.
+
+Die API fragt für die Suche den Elasticsearch-Index ab und liefert bis zu 100
+Treffer. Beim erstmaligen Einrichten der Index-Queue werden vorhandene Dokumente
+eingereiht. Elasticsearch speichert den Index im Volume `elasticsearch-data`.
+Beim Anlegen, Ändern und Löschen speichert PostgreSQL die Indexänderung in derselben
+Transaktion wie die Dokumentänderung. Ein Hintergrunddienst arbeitet die Änderungen
+stapelweise ab. Temporäre Bulk-Fehler (429 und 5xx) werden pro Dokument erneut
+versucht. Dauerhafte Fehler einzelner Einträge werden protokolliert. Nach einer
+Dokumentlöschung entfernt der Dienst auch das Original und den OCR-Text aus
+MinIO. Bis zum nächsten
+Index-Refresh können Suchergebnisse kurz hinter dem Datenbankstand liegen.
+Ist Elasticsearch nicht erreichbar, antwortet die Suche mit HTTP 503.
+
+Die API prüft Content-Type und PDF-Signatur und speichert das Original als
+`originals/<Dokument-ID ohne Bindestriche>.pdf` im MinIO-Bucket `paperless`.
+Der OCR-Worker holt das PDF anhand der RabbitMQ-Nachricht und speichert den
+erkannten Text als `ocr/<Dokument-ID ohne Bindestriche>.txt` im selben Bucket.
+Der Worker schreibt den Text auch in Elasticsearch und bestätigt die
+RabbitMQ-Nachricht, sobald die Indexierung erfolgreich war. Bei temporären
+Fehlern versucht der Worker die Verarbeitung einmal erneut und verwendet
+vorhandenen OCR-Text aus MinIO. Der Status der Texterkennung ist in den
+Dokumentdetails sichtbar. Dort lässt sich fehlgeschlagene OCR erneut starten.
+
+Compose richtet den Bucket beim Start ein und speichert MinIO-Daten im Volume
+`minio-data`. Die Zugangsdaten lassen sich über `MINIO_ROOT_USER` und
+`MINIO_ROOT_PASSWORD` setzen. Ist MinIO oder RabbitMQ nicht erreichbar, antwortet
+der Upload mit HTTP 503. Der Worker verarbeitet Upload-Nachrichten der Version 2,
+die direkt auf das gespeicherte PDF verweisen.
+
+Die Unit-Tests einschließlich Coverage laufen mit
+`dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
+unter `tests/Paperless.UnitTests/TestResults/`. Die Tests prüfen REST-Aktionen,
+Mapping, das Repository mit SQLite im Speicher, die OCR-Retry-Entscheidungen,
+die Verarbeitung gerenderter PDF-Seiten und HTTP-Aufrufe an Elasticsearch.
+Der Docker-Ablauf oben prüft die Zusammenarbeit der Dienste. Für den Test der
+Index-Queue `PAPERLESS_TEST_POSTGRES` auf den Verbindungsstring einer separaten,
+leeren PostgreSQL-Testdatenbank setzen.
+
+## OCR-Text anzeigen und herunterladen
+
+Ein PDF hochladen und seine Dokumentdetails öffnen. Bei **Ausstehend** den
+Status aktualisieren. Sobald die Texterkennung abgeschlossen ist, auf
+**OCR-Text anzeigen** klicken. **Als TXT herunterladen** lädt denselben Text als
+UTF-8-Datei herunter. Der Text stammt aus der bestehenden OCR-Verarbeitung.
+
+## OCR im Worker prüfen
+
+Der Worker rendert PDF-Seiten mit Poppler und erkennt den Text mit Tesseract
+auf Deutsch und Englisch. Der lokale Prüflauf gibt den Text in Seitenreihenfolge aus.
+
+```powershell
+docker build -f src/Paperless.OcrWorker/Dockerfile -t paperless-ocr-worker .
+docker run --rm --mount "type=bind,source=$((Get-Location).Path),target=/input,readonly" paperless-ocr-worker --ocr-file /input/scan.pdf
+```
+
+Für das Beispiel liegt `scan.pdf` im Projektordner. Der Testmodus verarbeitet
+die Datei direkt und benötigt keinen laufenden RabbitMQ-Dienst.
+
+## Grundaufbau
+
+Die REST-API verwendet Business-Logik, Dependency Injection und AutoMapper.
+Das Repository speichert Dokumentmetadaten und Notizen in PostgreSQL.
+Beim PDF-Upload speichert die API die Datei zusätzlich in MinIO.
 
 ## Backend-Tests und Validierung
 
@@ -24,7 +89,7 @@ abgelehnt. Datenbankänderungen an bestehenden Tabellen werden nicht automatisch
 ausgeführt; die Modellgrenzen gelten beim Neuanlegen der Tabellen. Die Prüfung
 vor dem Speichern greift auch bei einer bereits bestehenden Datenbank.
 
-Aktuell bestehen 25 Tests. Vier Tests prüfen erfolgreiche Dokumenterstellung,
+Vier Tests prüfen erfolgreiche Dokumenterstellung,
 Updates mit unveränderter ID und Erstellzeit, Löschen und das Anlegen von Notizen.
 Die weiteren Tests prüfen ungültige Eingaben, Grenzwerte,
 fehlende Commands, leere IDs, unveränderte Daten nach ungültigen Updates sowie
@@ -62,8 +127,9 @@ Die API-Routen sind `GET /api/documents`, `GET /api/documents/{id}`, `POST /api/
 Das Startprofil `http` auswählen und mit F5 starten.
 Dann [http://localhost:5257/health](http://localhost:5257/health) öffnen.
 
-Für Dokument-Anfragen braucht dieser direkte Start PostgreSQL unter `localhost:5432`
-mit den Einstellungen aus `appsettings.json`.
+Die API braucht schon beim Start PostgreSQL unter `localhost:5432` mit den
+Einstellungen aus `appsettings.json`. Für die Suche verwendet sie standardmäßig
+Elasticsearch unter `http://localhost:9200`.
 Der aktuelle Compose-Datenbankdienst gibt diesen Port nicht an Windows frei.
 Deshalb ist ein nur im Compose-Netz laufendes PostgreSQL für diesen lokalen Start nicht ausreichend.
 
@@ -96,12 +162,11 @@ flowchart LR
     Vertrag --> Repository[DAL: DocumentRepository]
     Repository --> Context[PaperlessDbContext]
     Context --> DB[(PostgreSQL)]
-    WebUI[Angular: bisher Beispieldaten]
+    WebUI[Angular] --> Controller
 ```
 
 Die Pfeile zeigen den Ablauf einer Backend-Anfrage. Das Interface führt selbst
 keinen Code aus: über DI bekommt der Service ein `DocumentRepository` dafür.
-Die WebUI ist bisher noch nicht an diesen Ablauf angeschlossen.
 
 ### Beispiel: ein Dokument erstellen
 
@@ -156,12 +221,11 @@ Für Routing und Formulare der WebUI steht der Ablauf in
 
 ## Was wir bisher daraus gelernt haben
 
-`/health` zeigt, dass die API läuft. Es zeigt noch nicht, dass PostgreSQL
-funktioniert, weil das Repository erst für eine Dokument-Anfrage erzeugt wird.
-Die Tabellenprüfung im Repository legt Tabellen nur an, wenn noch gar keine
-vorhanden sind. Sie ersetzt keine Migrationen und ergänzt auch keine teilweise
-fehlenden Tabellen. Für Änderungen an einer bestehenden Datenbank brauchen wir
-noch einen geregelten Ablauf.
+`/health` bestätigt, dass die API antwortet. Beim Start initialisiert die API die
+Dokumenttabellen für eine leere Datenbank und installiert die Warteschlange für die
+Indexierung auch in bestehenden Datenbanken. Dafür braucht der PostgreSQL-Benutzer
+die Berechtigung, Tabellen, Funktionen und Trigger anzulegen. Die Tabellenprüfung
+des Repositorys ergänzt keine teilweise fehlenden Dokumenttabellen.
 
 Die bisherigen Tests prüfen vor allem Business-Regeln und Validierung.
 Mit `Setup` legen wir fest, was das Mock-Repository zurückgibt; mit `Verify`

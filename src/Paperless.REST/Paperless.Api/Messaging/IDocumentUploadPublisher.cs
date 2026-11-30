@@ -1,3 +1,5 @@
+using Paperless.Contracts;
+
 namespace Paperless.Api.Messaging;
 
 public interface IDocumentUploadPublisher

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Paperless.UnitTests" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.3" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.2.2" />
+    <ProjectReference Include="../Paperless.Contracts/Paperless.Contracts.csproj" />
+    <ProjectReference Include="../Paperless.REST/Paperless.Dal/Paperless.Dal.csproj" />
+    <ProjectReference Include="../Paperless.Storage/Paperless.Storage.csproj" />
+  </ItemGroup>
+</Project>

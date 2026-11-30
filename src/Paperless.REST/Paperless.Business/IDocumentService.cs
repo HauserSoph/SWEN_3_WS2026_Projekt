@@ -6,6 +6,7 @@ public class CreateDocumentCommand
     public string Title { get; init; }
 
     public string FileName { get; init; }
+    public OcrStatus OcrStatus { get; init; }
     public CreateDocumentCommand(string title, string fileName)
     {
         Title = title;

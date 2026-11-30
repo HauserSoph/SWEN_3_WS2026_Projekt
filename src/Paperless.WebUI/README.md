@@ -21,28 +21,27 @@ npm ci
 npm start
 ```
 
-Die Entwicklungsseite ist unter http://localhost/ erreichbar.
-`proxy.conf.json` leitet API-Anfragen an http://localhost/ weiter.
+Die Entwicklungsseite ist unter http://localhost:4200/ erreichbar.
+`proxy.conf.json` leitet API-Anfragen an http://localhost:8080 weiter.
 Das Backend mit PostgreSQL und RabbitMQ muss dafür laufen.
 
 ## Dokumente hochladen und anzeigen
 
 Das Dashboard lädt die echten Dokument-Metadaten aus der API.
 Zum Hochladen einen Titel und eine nicht leere Datei auswählen und auf
-„Hochladen“ klicken. Der Titel darf höchstens 200 Zeichen und der Dateiname
+„Dokument erstellen“ klicken. Der Titel darf höchstens 200 Zeichen und der Dateiname
 höchstens 255 Zeichen haben. Das Frontend erlaubt Dateien bis 49 MiB, damit
 unter dem API-Limit von 50 MiB noch Platz für die Formulardaten bleibt.
 
-Nach Annahme des Uploads wird die Liste erneut geladen. Der Link eines Dokuments
+Nach Annahme des Uploads wird der Eintrag angezeigt. Der Link eines Dokuments
 öffnet seine Metadaten aus der Datenbank. „Aktualisieren“ lädt die Liste erneut.
-Ladezustände und Fehler werden auf der Seite angezeigt.
+Ladezustände und Fehler werden auf der Seite angezeigt. Die Suche findet
+gespeicherte Dokumente nach Titel oder Dateiname, unabhängig von Groß- und Kleinschreibung.
 
 Die API speichert die Metadaten und schickt den Verarbeitungsauftrag an RabbitMQ.
-Die Datei wird im Hintergrund verschoben. Die Upload-Bestätigung bedeutet daher
-noch nicht, dass diese Verarbeitung abgeschlossen ist. Ein Verarbeitungsstatus
-und ein Dateidownload sind in dieser Konzeptdemo nicht enthalten.
+Der Worker bestätigt die Nachricht und protokolliert die Dokument-ID.
 
-`document.service.ts` sammelt die HTTP-Anfragen. Die Komponenten enthalten
+`document-api.service.ts` sammelt die HTTP-Anfragen. Die Komponenten enthalten
 weiterhin einfache HTML-Templates und die Eingabeprüfung. Angular-Signale sorgen
 dafür, dass Ergebnisse der asynchronen Anfragen direkt angezeigt werden.
 
@@ -54,5 +53,4 @@ npm run build
 
 Für einen manuellen Durchlauf eine kleine Datei hochladen, den neuen Eintrag
 öffnen und die Seite neu laden. Der Eintrag muss weiterhin vorhanden sein.
-Die verschobene Datei liegt bei erfolgreicher Hintergrundverarbeitung unter
-`.data/uploads/processed` im Projektordner.
+Der Upload liegt unter `.data/uploads/incoming` im Projektordner.

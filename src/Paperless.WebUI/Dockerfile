@@ -11,7 +11,7 @@ FROM nginx:alpine
 
 # Bestehende Default-Webseite entfernen
 RUN rm -rf /usr/share/nginx/html/*
-ENV NGINX_ENVSUBST_VARS='$API_BASE_URL'
+ENV NGINX_ENVSUBST_FILTER=^API_BASE_URL$
 
 COPY --from=build /app/dist/paperless-webui/browser/ /usr/share/nginx/html/
 

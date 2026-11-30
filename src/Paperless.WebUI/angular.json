@@ -13,7 +13,8 @@
             "browser": "src/main.ts",
             "index": "src/index.html",
             "tsConfig": "tsconfig.json",
-            "outputPath": "dist/paperless-webui"
+            "outputPath": "dist/paperless-webui",
+            "outputHashing": "all"
           }
         },
         "serve": {

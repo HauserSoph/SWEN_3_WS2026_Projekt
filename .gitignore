@@ -32,3 +32,7 @@ coverage/
 
 # Docker container maped volumes folder
 .data/
+
+## Angular build output
+/src/Paperless.WebUI/.angular/
+/src/Paperless.WebUI/dist/

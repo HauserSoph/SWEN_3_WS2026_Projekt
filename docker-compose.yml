@@ -19,21 +19,94 @@ services:
         dockerfile: src/Paperless.REST/Dockerfile
     ports:
       - "8080:8080"
-    volumes:
-      - ./.data/uploads:/app/uploads:rw
     environment:
       ConnectionStrings__Paperless: Host=postgres;Port=5432;Database=paperless;Username=paperless;Password=paperless
       RabbitMQ__Host: rabbitmq
       RabbitMQ__Port: 5672
       RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
       RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
-      RabbitMQ__IncomingPath: /app/uploads/incoming
-      RabbitMQ__ProcessedPath: /app/uploads/processed
+      Storage__Endpoint: minio:9000
+      Storage__AccessKey: ${MINIO_ROOT_USER:-paperless}
+      Storage__SecretKey: ${MINIO_ROOT_PASSWORD:-paperless-local}
+      Storage__Bucket: paperless
+      Elasticsearch__Url: http://elasticsearch:9200
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  ocr-worker:
+    build:
+      context: .
+      dockerfile: src/Paperless.OcrWorker/Dockerfile
+    environment:
+      ConnectionStrings__Paperless: Host=postgres;Port=5432;Database=paperless;Username=paperless;Password=paperless
+      Elasticsearch__Url: http://elasticsearch:9200
+      Storage__Endpoint: minio:9000
+      Storage__AccessKey: ${MINIO_ROOT_USER:-paperless}
+      Storage__SecretKey: ${MINIO_ROOT_PASSWORD:-paperless-local}
+      Storage__Bucket: paperless
+      RabbitMQ__Host: rabbitmq
+      RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
+      RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
+    depends_on:
+      api:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+
+  minio:
+    image: &minio-image ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-paperless}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-paperless-local}
+    volumes:
+      - minio-data:/data
+
+  minio-init:
+    image: *minio-image
+    depends_on:
+      minio:
+        condition: service_started
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-paperless}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-paperless-local}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for attempt in $$(seq 1 30); do
+          if mc alias set storage http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+             mc mb --ignore-existing storage/paperless; then
+            exit 0
+          fi
+          sleep 2
+        done
+        exit 1
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   webui:
     build: 
@@ -49,7 +122,7 @@ services:
         condition: service_started
 
   rabbitmq:
-    image: rabbitmq:4.2-rc-management-alpine
+    image: rabbitmq:4.2.9-management-alpine
     ports:
       - 9093:15672 # management UI
     environment:
@@ -64,16 +137,6 @@ services:
       retries: 10
       start_period: 30s
 
-  ocrworker:
-    build:
-      context: .
-      dockerfile: src/Paperless.Worker/Paperless.OCRWorker/Dockerfile
-    environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: ${RABBITMQ_USER:-rabbitmq}
-      RABBITMQ_PASS: ${RABBITMQ_PASS:-rabbitmq}
-      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-paperless.document-upload}
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
+volumes:
+  elasticsearch-data:
+  minio-data:
