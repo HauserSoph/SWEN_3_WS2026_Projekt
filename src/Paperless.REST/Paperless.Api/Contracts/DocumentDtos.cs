@@ -32,6 +32,7 @@ public class DocumentDto
     public string Title { get; init; }
     public string FileName { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
+    public Paperless.Domain.OcrStatus OcrStatus { get; init; }
 
     public DocumentDto(Guid id, string title, string fileName, DateTimeOffset createdAt)
     {

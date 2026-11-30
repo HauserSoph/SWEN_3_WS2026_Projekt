@@ -7,6 +7,8 @@ using Paperless.Contracts;
 using System.Net.Http.Headers;
 using Paperless.Business;
 using Paperless.Domain;
+using Paperless.Dal;
+using Microsoft.EntityFrameworkCore;
 
 namespace Paperless.Api.Controllers;
 // ApiController prüft die DTO-Attribute vor dem Methodenaufruf und liefert bei Fehlern 400.
@@ -103,7 +105,7 @@ public class DocumentsController : ControllerBase
         }
 
         source.Position = 0;
-        Document document = await service.CreateAsync(new CreateDocumentCommand(title, fileName), ct);
+        Document document = await service.CreateAsync(new CreateDocumentCommand(title ?? string.Empty, fileName) { OcrStatus = OcrStatus.Pending }, ct);
         string objectKey = DocumentUploadJob.PdfKey(document.Id);
         try
         {
@@ -139,6 +141,25 @@ public class DocumentsController : ControllerBase
         RouteValueDictionary routeValues = new RouteValueDictionary { ["id"] = document.Id };
         return AcceptedAtAction(nameof(GetById), routeValues, response);
     }
+    [HttpPost("{id:guid}/ocr/retry")]
+    public async Task<ActionResult<DocumentDto>> RetryOcr(Guid id, [FromServices] PaperlessDbContext db, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        Document document = await service.GetByIdAsync(id, ct);
+        int updated = await db.Documents.Where(item => item.Id == id && item.OcrStatus == OcrStatus.Failed)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.OcrStatus, OcrStatus.Pending), ct);
+        if (updated == 0)
+        {
+            return Conflict(new ProblemDetails { Detail = "Only failed OCR can be retried." });
+        }
+
+        await uploadPublisher.PublishAsync(new DocumentUploadJob(
+            2, id, document.FileName, "application/pdf", 0, DocumentUploadJob.PdfKey(id)), ct);
+        await transaction.CommitAsync(ct);
+        document.OcrStatus = OcrStatus.Pending;
+        return AcceptedAtAction(nameof(GetById), new { id }, mapper.Map<DocumentDto>(document));
+    }
+
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<DocumentDto>> Update(Guid id, UpdateDocumentDto dto, CancellationToken ct)
     {

@@ -69,6 +69,24 @@ public class DocumentSearchTests
         Assert.Empty(lines[^1]);
     }
 
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(429, true)]
+    [InlineData(503, true)]
+    public async Task ApplyChanges_OnlyRetriesTransientItemErrors(int status, bool retry)
+    {
+        Guid id = Guid.NewGuid();
+        using SearchHandler handler = new(HttpStatusCode.OK, $$$"""
+            {"items":[{"update":{"status":{{{status}}},"_id":"{{{id}}}"}},{"delete":{"status":404}}]}
+            """);
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://elasticsearch:9200") };
+        ElasticsearchDocumentSearch search = new(client);
+        IReadOnlyCollection<Guid> pending = await search.ApplyChangesAsync([id, Guid.NewGuid()],
+            new Dictionary<Guid, Document> { [id] = new() { Id = id } }, CancellationToken.None);
+
+        Assert.Equal(retry ? new[] { id } : Array.Empty<Guid>(), pending);
+    }
+
     private sealed class SearchHandler(HttpStatusCode statusCode, string body) : HttpMessageHandler
     {
         public List<(string Path, string Body)> Requests { get; } = [];

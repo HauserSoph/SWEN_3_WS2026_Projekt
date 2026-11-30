@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.OcrWorker", "src\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.Contracts", "src\Paperless.Contracts\Paperless.Contracts.csproj", "{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Paperless.Storage", "src\Paperless.Storage\Paperless.Storage.csproj", "{08E6E6DD-F078-4C24-B319-4F1A7C13E743}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -117,6 +119,18 @@ Global
 		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x64.Build.0 = Release|Any CPU
 		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x86.ActiveCfg = Release|Any CPU
 		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035}.Release|x86.Build.0 = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|x64.Build.0 = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Debug|x86.Build.0 = Debug|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|Any CPU.Build.0 = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|x64.ActiveCfg = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|x64.Build.0 = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|x86.ActiveCfg = Release|Any CPU
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -130,5 +144,6 @@ Global
 		{7531EB3E-64B8-46D8-8643-A1F1CFC51120} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{BC2BD47E-FC1A-4700-9E44-887FF0E98C7D} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{0A2884BA-B9DD-40DA-B2B8-45913EE1F035} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{08E6E6DD-F078-4C24-B319-4F1A7C13E743} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

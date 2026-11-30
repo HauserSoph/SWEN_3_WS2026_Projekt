@@ -13,7 +13,7 @@ public sealed class DocumentUploadPublisherTests
     private readonly Mock<IConnectionFactory> factory = new();
     private readonly Mock<IConnection> connection = new();
     private readonly Mock<IChannel> channel = new();
-    private readonly DocumentUploadJob job = new(1, Guid.NewGuid(), "sample.pdf", "application/pdf", 100, "/incoming/sample");
+    private readonly DocumentUploadJob job = new(2, Guid.NewGuid(), "sample.pdf", "application/pdf", 100, "originals/sample.pdf");
 
     [Fact]
     public async Task Publish_ReusesOpenConnectionAndReplacesClosedConnection()

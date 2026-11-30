@@ -1,7 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Paperless.Contracts;
+using Paperless.Storage;
+using Paperless.Dal;
 using Paperless.OcrWorker;
 
 if (args is ["--ocr-file", var pdfPath])
@@ -24,6 +27,8 @@ builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("Ra
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 builder.Services.AddSingleton<IDocumentObjectStorage>(services =>
     new MinioDocumentObjectStorage(services.GetRequiredService<IOptions<StorageOptions>>().Value));
+DalAssembly.AddDatabase(builder.Services, builder.Configuration.GetConnectionString("Paperless")
+    ?? throw new InvalidOperationException("Connection string 'Paperless' missing."));
 builder.Services.AddSingleton<PdfTextRecognizer>();
 builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
 {

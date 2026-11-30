@@ -48,6 +48,7 @@ public class DocumentService : IDocumentService
         // Die Uhr wird übergeben, damit Tests einen festen Zeitpunkt verwenden können.
         // UTC verhindert, dass die gespeicherte Zeit von der Zeitzone des Servers abhängt.
         document.CreatedAt = clock.GetUtcNow();
+        document.OcrStatus = command.OcrStatus;
         await repository.AddAsync(document, ct);
         logger.LogInformation("Business: Created document {DocumentId}.", document.Id);
         return document;

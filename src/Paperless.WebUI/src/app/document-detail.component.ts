@@ -23,6 +23,22 @@ import { Document, DocumentNote } from './document.models';
                 <dd>{{ document.fileName }}</dd>
                 <dt>Erstellt</dt>
                 <dd>{{ document.createdAt | date:'dd.MM.yyyy HH:mm' }}</dd>
+                @if (document.ocrStatus !== 'NotRequested') {
+                    <dt>Texterkennung</dt>
+                    <dd>
+                        @switch (document.ocrStatus) {
+                            @case ('Pending') { Ausstehend }
+                            @case ('Done') { Abgeschlossen }
+                            @case ('Failed') { Fehlgeschlagen }
+                        }
+                        @if (document.ocrStatus === 'Pending') {
+                            <button type="button" (click)="refreshOcrStatus()" [disabled]="saving">Status aktualisieren</button>
+                        }
+                        @if (document.ocrStatus === 'Failed') {
+                            <button type="button" (click)="retryOcr()" [disabled]="saving">Erneut starten</button>
+                        }
+                    </dd>
+                }
             </dl>
 
             <h3>Metadaten bearbeiten</h3>
@@ -140,6 +156,34 @@ export class DocumentDetailComponent implements OnInit {
             },
             error: error => {
                 this.errorMessage = apiErrorMessage(error, 'Änderungen konnten nicht gespeichert werden.');
+                this.saving = false;
+            }
+        });
+    }
+
+    refreshOcrStatus(): void {
+        if (this.document) {
+            this.updateOcrStatus(false, this.document.id);
+        }
+    }
+
+    retryOcr(): void {
+        if (this.document) {
+            this.updateOcrStatus(true, this.document.id);
+        }
+    }
+
+    private updateOcrStatus(retry: boolean, id: string): void {
+        this.saving = true;
+        this.errorMessage = '';
+        const request = retry ? this.api.retryOcr(id) : this.api.getDocument(id);
+        request.subscribe({
+            next: document => {
+                this.document = document;
+                this.saving = false;
+            },
+            error: error => {
+                this.errorMessage = apiErrorMessage(error, 'Texterkennung konnte nicht aktualisiert werden.');
                 this.saving = false;
             }
         });

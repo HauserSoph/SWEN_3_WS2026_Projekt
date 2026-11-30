@@ -7,14 +7,26 @@ namespace Paperless.OcrWorker;
 
 public sealed class PdfTextRecognizer
 {
+    private readonly Func<string, string[], CancellationToken, Task<string>> run;
+
+    public PdfTextRecognizer() : this(RunAsync)
+    {
+    }
+
+    internal PdfTextRecognizer(Func<string, string[], CancellationToken, Task<string>> run)
+    {
+        this.run = run;
+    }
+
     public async Task<string> RecognizeAsync(string pdfPath, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         string input = Path.GetFullPath(pdfPath);
         DirectoryInfo pages = Directory.CreateTempSubdirectory("paperless-ocr-");
         try
         {
             string prefix = Path.Combine(pages.FullName, "page");
-            await RunAsync("pdftoppm", ["-r", "300", "-gray", "-png", input, prefix], ct);
+            await run("pdftoppm", ["-r", "300", "-gray", "-png", input, prefix], ct);
 
             FileInfo[] images = pages.GetFiles("page-*.png")
                 .OrderBy(page => int.Parse(Path.GetFileNameWithoutExtension(page.Name).AsSpan(5), CultureInfo.InvariantCulture))
@@ -27,7 +39,7 @@ public sealed class PdfTextRecognizer
             List<string> text = new(images.Length);
             foreach (FileInfo page in images)
             {
-                string recognized = await RunAsync("tesseract", [page.FullName, "stdout", "-l", "deu+eng"], ct);
+                string recognized = await run("tesseract", [page.FullName, "stdout", "-l", "deu+eng"], ct);
                 text.Add(recognized.Trim());
             }
             return string.Join("\n\n", text);

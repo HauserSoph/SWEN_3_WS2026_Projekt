@@ -3,6 +3,7 @@ export interface Document {
     title: string;
     fileName: string;
     createdAt: string;
+    ocrStatus: 'NotRequested' | 'Pending' | 'Done' | 'Failed';
 }
 
 export interface CreateDocumentRequest {

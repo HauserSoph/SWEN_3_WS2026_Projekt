@@ -44,11 +44,9 @@ services:
     build:
       context: .
       dockerfile: src/Paperless.OcrWorker/Dockerfile
-    volumes:
-      - ./.data/uploads:/app/uploads:ro
     environment:
+      ConnectionStrings__Paperless: Host=postgres;Port=5432;Database=paperless;Username=paperless;Password=paperless
       Elasticsearch__Url: http://elasticsearch:9200
-      Storage__IncomingPath: /app/uploads/incoming
       Storage__Endpoint: minio:9000
       Storage__AccessKey: ${MINIO_ROOT_USER:-paperless}
       Storage__SecretKey: ${MINIO_ROOT_PASSWORD:-paperless-local}
@@ -57,6 +55,8 @@ services:
       RabbitMQ__UserName: ${RABBITMQ_USER:-rabbitmq}
       RabbitMQ__Password: ${RABBITMQ_PASS:-rabbitmq}
     depends_on:
+      api:
+        condition: service_started
       rabbitmq:
         condition: service_healthy
       minio-init:

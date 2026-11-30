@@ -1,7 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 using Paperless.Domain;
 
 namespace Paperless.Dal;
@@ -16,24 +14,6 @@ public sealed class DocumentRepository : IDocumentRepository
     {
         this.logger = logger;
         this.db = db;
-        try
-        {
-            // Beim Erzeugen des Repositorys prüfen wir, ob überhaupt Tabellen vorhanden sind.
-            // CreateTables legt das Modell nur an, wenn keine Tabellen existieren.
-            // Bestehende Tabellen werden damit nicht aktualisiert; dafür wären Migrationen nötig.
-            var creator = db.Database.GetService<IRelationalDatabaseCreator>()!;
-            if (!creator.HasTables())
-            {
-                logger.LogInformation("DAL: Creating missing database tables.");
-                creator.CreateTables();
-                logger.LogInformation("DAL: Database tables created.");
-            }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            logger.LogError(exception, "Error: DAL database initialization failed");
-            throw;
-        }
     }
 
     public async Task<IReadOnlyList<Document>> GetAllAsync(CancellationToken ct = default)
@@ -86,7 +66,9 @@ public sealed class DocumentRepository : IDocumentRepository
     {
         try
         {
-            db.Documents.Update(document);
+            var entry = db.Entry(document);
+            entry.Property(item => item.Title).IsModified = true;
+            entry.Property(item => item.FileName).IsModified = true;
             await db.SaveChangesAsync(ct);
             logger.LogInformation("DAL: Updated document {DocumentId}.", document.Id);
         }

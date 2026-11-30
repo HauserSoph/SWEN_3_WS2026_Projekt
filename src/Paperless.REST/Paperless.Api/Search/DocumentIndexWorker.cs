@@ -1,20 +1,11 @@
 using Paperless.Dal;
-using Paperless.Domain;
+using Paperless.Contracts;
 
 namespace Paperless.Api.Search;
 
 public sealed class DocumentIndexWorker(IServiceScopeFactory scopes, ILogger<DocumentIndexWorker> logger)
     : BackgroundService
 {
-    public override async Task StartAsync(CancellationToken ct)
-    {
-        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        // The repository initializes the document tables on a new database.
-        scope.ServiceProvider.GetRequiredService<IDocumentRepository>();
-        await scope.ServiceProvider.GetRequiredService<DocumentIndexQueue>().InitializeAsync(ct);
-        await base.StartAsync(ct);
-    }
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -25,7 +16,26 @@ public sealed class DocumentIndexWorker(IServiceScopeFactory scopes, ILogger<Doc
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 DocumentIndexQueue queue = scope.ServiceProvider.GetRequiredService<DocumentIndexQueue>();
                 ElasticsearchDocumentSearch index = scope.ServiceProvider.GetRequiredService<ElasticsearchDocumentSearch>();
-                if (await queue.ProcessBatchAsync(index.ApplyChangesAsync, ct))
+                IDocumentObjectStorage storage = scope.ServiceProvider.GetRequiredService<IDocumentObjectStorage>();
+                if (await queue.ProcessBatchAsync(async (ids, documents, token) =>
+                {
+                    List<Guid> retry = [];
+                    foreach (Guid id in ids.Where(id => !documents.ContainsKey(id)))
+                    {
+                        try
+                        {
+                            await storage.RemoveAsync(DocumentUploadJob.PdfKey(id), token);
+                            await storage.RemoveAsync(DocumentUploadJob.OcrKey(id), token);
+                        }
+                        catch (DocumentStorageUnavailableException exception)
+                        {
+                            logger.LogWarning(exception, "Could not remove stored files for document {DocumentId}.", id);
+                            retry.Add(id);
+                        }
+                    }
+                    retry.AddRange(await index.ApplyChangesAsync(ids, documents, token));
+                    return retry;
+                }, ct))
                 {
                     continue;
                 }

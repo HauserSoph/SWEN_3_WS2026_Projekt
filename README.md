@@ -10,10 +10,14 @@ Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 4. Im Dashboard nach einem Wort suchen, das nur im PDF-Inhalt vorkommt. Das hochgeladene Dokument soll in den Treffern erscheinen. Die Suche nach Titel und Dateinamen funktioniert weiterhin. Eine leere Suche zeigt die normale Dokumentliste.
 
 Die API fragt für die Suche den Elasticsearch-Index ab und liefert bis zu 100
-Treffer. Beim Start werden vorhandene Dokumente für die Indexierung eingereiht.
+Treffer. Beim erstmaligen Einrichten der Index-Queue werden vorhandene Dokumente
+eingereiht. Elasticsearch speichert den Index im Volume `elasticsearch-data`.
 Beim Anlegen, Ändern und Löschen speichert PostgreSQL die Indexänderung in derselben
 Transaktion wie die Dokumentänderung. Ein Hintergrunddienst arbeitet die Änderungen
-stapelweise ab und wiederholt fehlgeschlagene Versuche. Bis zum nächsten
+stapelweise ab. Temporäre Bulk-Fehler (429 und 5xx) werden pro Dokument erneut
+versucht. Dauerhafte Fehler einzelner Einträge werden protokolliert. Nach einer
+Dokumentlöschung entfernt der Dienst auch das Original und den OCR-Text aus
+MinIO. Bis zum nächsten
 Index-Refresh können Suchergebnisse kurz hinter dem Datenbankstand liegen.
 Ist Elasticsearch nicht erreichbar, antwortet die Suche mit HTTP 503.
 
@@ -22,22 +26,25 @@ Die API prüft Content-Type und PDF-Signatur und speichert das Original als
 Der OCR-Worker holt das PDF anhand der RabbitMQ-Nachricht und speichert den
 erkannten Text als `ocr/<Dokument-ID ohne Bindestriche>.txt` im selben Bucket.
 Der Worker schreibt den Text auch in Elasticsearch und bestätigt die
-RabbitMQ-Nachricht, sobald die Indexierung erfolgreich war. Bei einem
-Elasticsearch-Ausfall versucht er es erneut und verwendet den bereits
-gespeicherten Text. Beim Start übernimmt der Worker vorhandene OCR-Dateien
-aus MinIO in den Index.
+RabbitMQ-Nachricht, sobald die Indexierung erfolgreich war. Bei temporären
+Fehlern versucht der Worker die Verarbeitung einmal erneut und verwendet
+vorhandenen OCR-Text aus MinIO. Der Status der Texterkennung ist in den
+Dokumentdetails sichtbar. Dort lässt sich fehlgeschlagene OCR erneut starten.
 
 Compose richtet den Bucket beim Start ein und speichert MinIO-Daten im Volume
 `minio-data`. Die Zugangsdaten lassen sich über `MINIO_ROOT_USER` und
 `MINIO_ROOT_PASSWORD` setzen. Ist MinIO oder RabbitMQ nicht erreichbar, antwortet
-der Upload mit HTTP 503. Der Worker kann noch ausstehende ältere Nachrichten
-mit Dateien aus `.data/uploads/incoming` verarbeiten.
+der Upload mit HTTP 503. Der Worker verarbeitet Upload-Nachrichten der Version 2,
+die direkt auf das gespeicherte PDF verweisen.
 
 Die Unit-Tests einschließlich Coverage laufen mit
 `dotnet test Paperless.sln --collect "XPlat Code Coverage"`. Der Bericht liegt
 unter `tests/Paperless.UnitTests/TestResults/`. Die Tests prüfen REST-Aktionen,
-Mapping und Repository mit SQLite im Speicher. Der Worker wird mit dem
-Docker-Ablauf oben geprüft.
+Mapping, das Repository mit SQLite im Speicher, die OCR-Retry-Entscheidungen,
+die Verarbeitung gerenderter PDF-Seiten und HTTP-Aufrufe an Elasticsearch.
+Der Docker-Ablauf oben prüft die Zusammenarbeit der Dienste. Für den Test der
+Index-Queue `PAPERLESS_TEST_POSTGRES` auf den Verbindungsstring einer separaten,
+leeren PostgreSQL-Testdatenbank setzen.
 
 ## OCR im Worker prüfen
 

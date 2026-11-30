@@ -21,6 +21,7 @@ public class DocumentPersistenceTests : IDisposable
     private readonly PaperlessDbContext db;
     private readonly DocumentsController controller;
     private readonly Mock<IDocumentSearch> search = new();
+    private readonly Mock<IDocumentUploadPublisher> publisher = new();
 
     public DocumentPersistenceTests()
     {
@@ -29,6 +30,7 @@ public class DocumentPersistenceTests : IDisposable
         DbContextOptions<PaperlessDbContext> options = new DbContextOptionsBuilder<PaperlessDbContext>()
             .UseSqlite(connection).Options;
         db = new PaperlessDbContext(options);
+        db.Database.EnsureCreated();
         DocumentRepository repository = new DocumentRepository(db, NullLogger<DocumentRepository>.Instance);
         DocumentService service = new DocumentService(repository, TimeProvider.System, NullLogger<DocumentService>.Instance);
         MapperConfiguration mapping = new MapperConfiguration(
@@ -36,7 +38,7 @@ public class DocumentPersistenceTests : IDisposable
         mapping.AssertConfigurationIsValid();
         controller = new DocumentsController(
             service, mapping.CreateMapper(), NullLogger<DocumentsController>.Instance,
-            Mock.Of<IDocumentUploadPublisher>(), Mock.Of<IDocumentObjectStorage>(), search.Object);
+            publisher.Object, Mock.Of<IDocumentObjectStorage>(), search.Object);
     }
 
     [Fact]
@@ -161,13 +163,48 @@ public class DocumentPersistenceTests : IDisposable
         search.Verify(service => service.SearchAsync("Rechnung", CancellationToken.None), Times.Once);
     }
 
-    private async Task<Document> SeedDocumentAsync()
+    [Fact]
+    public async Task RetryOcr_QueuesFailedDocumentAndPreventsDuplicateRetry()
+    {
+        Document document = await SeedDocumentAsync(OcrStatus.Failed);
+        publisher.Setup(item => item.PublishAsync(It.IsAny<DocumentUploadJob>(), CancellationToken.None))
+            .Returns(Task.CompletedTask);
+
+        var result = await controller.RetryOcr(document.Id, db, CancellationToken.None);
+        var response = Assert.IsType<DocumentDto>(Assert.IsType<AcceptedAtActionResult>(result.Result).Value);
+        Assert.Equal(OcrStatus.Pending, response.OcrStatus);
+        db.ChangeTracker.Clear();
+        Assert.Equal(OcrStatus.Pending, (await db.Documents.SingleAsync()).OcrStatus);
+
+        result = await controller.RetryOcr(document.Id, db, CancellationToken.None);
+        Assert.IsType<ConflictObjectResult>(result.Result);
+        publisher.Verify(item => item.PublishAsync(
+            It.Is<DocumentUploadJob>(job => job.DocumentId == document.Id && job.Version == 2
+                && job.ObjectKey == DocumentUploadJob.PdfKey(document.Id)),
+            CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task RetryOcr_LeavesFailedStatusIfPublishFails()
+    {
+        Document document = await SeedDocumentAsync(OcrStatus.Failed);
+        publisher.Setup(item => item.PublishAsync(It.IsAny<DocumentUploadJob>(), CancellationToken.None))
+            .ThrowsAsync(new DocumentUploadQueueUnavailableException(new IOException()));
+
+        await Assert.ThrowsAsync<DocumentUploadQueueUnavailableException>(
+            () => controller.RetryOcr(document.Id, db, CancellationToken.None));
+        db.ChangeTracker.Clear();
+        Assert.Equal(OcrStatus.Failed, (await db.Documents.SingleAsync()).OcrStatus);
+    }
+
+    private async Task<Document> SeedDocumentAsync(OcrStatus status = OcrStatus.NotRequested)
     {
         Document document = new Document
         {
             Id = Guid.NewGuid(),
             Title = "Rechnung",
             FileName = "rechnung.pdf",
+            OcrStatus = status,
             CreatedAt = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero)
         };
         db.Documents.Add(document);

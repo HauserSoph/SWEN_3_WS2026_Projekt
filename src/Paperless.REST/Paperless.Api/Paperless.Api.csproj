@@ -5,5 +5,6 @@
     <ProjectReference Include="..\..\Paperless.Contracts\Paperless.Contracts.csproj" />
     <ProjectReference Include="..\Paperless.Business\Paperless.Business.csproj" />
     <ProjectReference Include="..\Paperless.Dal\Paperless.Dal.csproj" />
+    <ProjectReference Include="../../Paperless.Storage/Paperless.Storage.csproj" />
   </ItemGroup>
 </Project>

@@ -37,6 +37,10 @@ export class DocumentApiService {
         return this.http.put<Document>(`${this.documentsUrl}/${id}`, request);
     }
 
+    retryOcr(id: string): Observable<Document> {
+        return this.http.post<Document>(`${this.documentsUrl}/${id}/ocr/retry`, null);
+    }
+
     deleteDocument(id: string): Observable<void> {
         return this.http.delete<void>(`${this.documentsUrl}/${id}`);
     }

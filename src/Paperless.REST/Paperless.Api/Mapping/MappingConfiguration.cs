@@ -10,7 +10,8 @@ public class MappingConfiguration : Profile
     {
         // DTOs gehören zur API, Commands zur Business-Schicht. So braucht der Service kein HTTP.
         // Gleich benannte Felder ordnet AutoMapper automatisch zu.
-        CreateMap<CreateDocumentDto, CreateDocumentCommand>();
+        CreateMap<CreateDocumentDto, CreateDocumentCommand>()
+            .ForMember(command => command.OcrStatus, options => options.Ignore());
         CreateMap<UpdateDocumentDto, UpdateDocumentCommand>();
         CreateMap<CreateNoteDto, CreateNoteCommand>();
         CreateMap<Document, DocumentDto>();
