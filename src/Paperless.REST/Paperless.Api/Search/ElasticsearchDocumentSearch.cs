@@ -3,13 +3,14 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Paperless.Business;
+using Paperless.Contracts;
 using Paperless.Domain;
 
 namespace Paperless.Api.Search;
 
 public sealed class ElasticsearchDocumentSearch(HttpClient client) : IDocumentSearch
 {
-    private const string Index = "paperless-document-metadata";
+    private const string Index = DocumentSearchIndex.Name;
 
     public async Task<IReadOnlyList<Document>> SearchAsync(string query, CancellationToken ct)
     {
@@ -18,9 +19,22 @@ public sealed class ElasticsearchDocumentSearch(HttpClient client) : IDocumentSe
             var request = new
             {
                 size = 100,
+                _source = new[] { "title", "fileName", "createdAt" },
                 query = new
                 {
-                    multi_match = new { query, fields = new[] { "title", "fileName", "fileNameWords" }, fuzziness = "AUTO" }
+                    @bool = new
+                    {
+                        filter = new { exists = new { field = "createdAt" } },
+                        must = new
+                        {
+                            multi_match = new
+                            {
+                                query,
+                                fields = new[] { "title", "fileName", "fileNameWords", DocumentSearchIndex.OcrTextField },
+                                fuzziness = "AUTO"
+                            }
+                        }
+                    }
                 }
             };
             using HttpResponseMessage response = await client.PostAsJsonAsync(
@@ -56,13 +70,17 @@ public sealed class ElasticsearchDocumentSearch(HttpClient client) : IDocumentSe
         {
             if (documents.TryGetValue(id, out Document? document))
             {
-                batch.Append(JsonSerializer.Serialize(new { index = new { _id = id } })).Append('\n');
+                batch.Append(JsonSerializer.Serialize(new { update = new { _id = id, retry_on_conflict = 3 } })).Append('\n');
                 batch.Append(JsonSerializer.Serialize(new
                 {
-                    title = document.Title,
-                    fileName = document.FileName,
-                    fileNameWords = document.FileName.Replace('.', ' ').Replace('_', ' ').Replace('-', ' '),
-                    createdAt = document.CreatedAt
+                    doc = new
+                    {
+                        title = document.Title,
+                        fileName = document.FileName,
+                        fileNameWords = document.FileName.Replace('.', ' ').Replace('_', ' ').Replace('-', ' '),
+                        createdAt = document.CreatedAt
+                    },
+                    doc_as_upsert = true
                 })).Append('\n');
             }
             else

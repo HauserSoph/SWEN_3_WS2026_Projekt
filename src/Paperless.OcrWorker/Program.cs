@@ -25,6 +25,15 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Sto
 builder.Services.AddSingleton<IDocumentObjectStorage>(services =>
     new MinioDocumentObjectStorage(services.GetRequiredService<IOptions<StorageOptions>>().Value));
 builder.Services.AddSingleton<PdfTextRecognizer>();
+builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+})
+{
+    BaseAddress = new Uri(builder.Configuration["Elasticsearch:Url"] ?? "http://localhost:9200"),
+    Timeout = TimeSpan.FromSeconds(15)
+});
+builder.Services.AddSingleton<ElasticsearchTextIndex>();
 builder.Services.AddHostedService<UploadWorker>();
 await builder.Build().RunAsync();
 return 0;

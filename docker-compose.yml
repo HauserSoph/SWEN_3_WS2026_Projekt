@@ -47,6 +47,7 @@ services:
     volumes:
       - ./.data/uploads:/app/uploads:ro
     environment:
+      Elasticsearch__Url: http://elasticsearch:9200
       Storage__IncomingPath: /app/uploads/incoming
       Storage__Endpoint: minio:9000
       Storage__AccessKey: ${MINIO_ROOT_USER:-paperless}
@@ -60,6 +61,8 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
 
   minio:
     image: &minio-image ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2

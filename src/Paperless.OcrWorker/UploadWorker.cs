@@ -16,10 +16,13 @@ public sealed class UploadWorker(
     IOptions<StorageOptions> storageOptions,
     IDocumentObjectStorage objectStorage,
     PdfTextRecognizer recognizer,
+    ElasticsearchTextIndex textIndex,
     ILogger<UploadWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        await IndexExistingTextAsync(ct);
+
         RabbitMqOptions settings = options.Value;
         ConnectionFactory factory = new ConnectionFactory
         {
@@ -84,9 +87,10 @@ public sealed class UploadWorker(
         }
 
         logger.LogInformation("OCR worker: Received document {DocumentId} for OCR.", job.DocumentId);
+        string text;
         try
         {
-            await RecognizeAndStoreAsync(job, ct);
+            text = await GetOrRecognizeTextAsync(job, delivery.Redelivered, ct);
         }
         catch (Exception exception) when (exception is OcrException or IOException or UnauthorizedAccessException
             or MinioException or HttpRequestException or DocumentStorageUnavailableException
@@ -104,8 +108,20 @@ public sealed class UploadWorker(
             return;
         }
 
+        try
+        {
+            await textIndex.StoreAsync(job.DocumentId, text, ct);
+        }
+        catch (Exception exception) when (IsIndexFailure(exception, ct))
+        {
+            logger.LogWarning(exception, "OCR worker: Indexing failed for document {DocumentId}. Retrying.", job.DocumentId);
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: true, ct);
+            return;
+        }
+
         await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, ct);
-        logger.LogInformation("OCR worker: Stored OCR text for document {DocumentId}.", job.DocumentId);
+        logger.LogInformation("OCR worker: Indexed OCR text for document {DocumentId}.", job.DocumentId);
     }
 
     private static bool HasSupportedSource(DocumentUploadJob job)
@@ -121,8 +137,18 @@ public sealed class UploadWorker(
             && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _);
     }
 
-    private async Task RecognizeAndStoreAsync(DocumentUploadJob job, CancellationToken ct)
+    private async Task<string> GetOrRecognizeTextAsync(DocumentUploadJob job, bool redelivered, CancellationToken ct)
     {
+        string textKey = DocumentUploadJob.OcrKey(job.DocumentId);
+        if (redelivered)
+        {
+            string? saved = await ReadStoredTextAsync(textKey, ct);
+            if (saved is not null)
+            {
+                return saved;
+            }
+        }
+
         DirectoryInfo temporary = Directory.CreateTempSubdirectory("paperless-upload-");
         try
         {
@@ -142,12 +168,64 @@ public sealed class UploadWorker(
 
             string text = await recognizer.RecognizeAsync(pdfPath, ct);
             using MemoryStream content = new(Encoding.UTF8.GetBytes(text));
-            await objectStorage.PutAsync(DocumentUploadJob.OcrKey(job.DocumentId), content, content.Length,
-                "text/plain; charset=utf-8", ct);
+            await objectStorage.PutAsync(textKey, content, content.Length, "text/plain; charset=utf-8", ct);
+            return text;
         }
         finally
         {
             temporary.Delete(recursive: true);
         }
     }
+
+    private async Task IndexExistingTextAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await textIndex.InitializeAsync(ct);
+                await foreach (string key in objectStorage.ListKeysAsync("ocr/", ct))
+                {
+                    if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(key), "N", out Guid id)
+                        || key != DocumentUploadJob.OcrKey(id))
+                    {
+                        continue;
+                    }
+
+                    string? text = await ReadStoredTextAsync(key, ct);
+                    if (text is not null)
+                    {
+                        await textIndex.StoreAsync(id, text, ct);
+                    }
+                }
+                return;
+            }
+            catch (Exception exception) when (IsIndexFailure(exception, ct) || exception is MinioException)
+            {
+                logger.LogWarning(exception, "OCR worker: Could not index saved OCR text. Retrying.");
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+        }
+    }
+
+    private async Task<string?> ReadStoredTextAsync(string key, CancellationToken ct)
+    {
+        using MemoryStream content = new();
+        try
+        {
+            await objectStorage.DownloadAsync(key, content, ct);
+        }
+        catch (ObjectNotFoundException)
+        {
+            return null;
+        }
+
+        content.Position = 0;
+        using StreamReader reader = new(content, Encoding.UTF8);
+        return await reader.ReadToEndAsync(ct);
+    }
+
+    private static bool IsIndexFailure(Exception exception, CancellationToken ct) =>
+        exception is HttpRequestException or IOException or JsonException
+            || exception is OperationCanceledException && !ct.IsCancellationRequested;
 }

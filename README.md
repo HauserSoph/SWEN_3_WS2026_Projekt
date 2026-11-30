@@ -6,8 +6,8 @@ Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 
 1. `docker compose up --build -d` im Projektordner ausführen.
 2. Unter `http://localhost/` im Dashboard einen Titel eingeben, ein PDF auswählen und auf **Dokument erstellen** klicken.
-3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Stored OCR text for document …` mit der Dokument-ID, sobald der erkannte Text in MinIO gespeichert ist.
-4. Im Dashboard nach einem Wort aus dem Titel oder Dateinamen suchen, etwa `RECHNUNG` und danach `rechnung`. Beide Eingaben sollen zum selben Dokument führen. Eine leere Suche zeigt die normale Dokumentliste.
+3. `docker compose logs ocr-worker` ausführen. Der Worker protokolliert `Indexed OCR text for document …` mit der Dokument-ID, sobald der erkannte Text in Elasticsearch gespeichert ist.
+4. Im Dashboard nach einem Wort suchen, das nur im PDF-Inhalt vorkommt. Das hochgeladene Dokument soll in den Treffern erscheinen. Die Suche nach Titel und Dateinamen funktioniert weiterhin. Eine leere Suche zeigt die normale Dokumentliste.
 
 Die API fragt für die Suche den Elasticsearch-Index ab und liefert bis zu 100
 Treffer. Beim Start werden vorhandene Dokumente für die Indexierung eingereiht.
@@ -21,7 +21,11 @@ Die API prüft Content-Type und PDF-Signatur und speichert das Original als
 `originals/<Dokument-ID ohne Bindestriche>.pdf` im MinIO-Bucket `paperless`.
 Der OCR-Worker holt das PDF anhand der RabbitMQ-Nachricht und speichert den
 erkannten Text als `ocr/<Dokument-ID ohne Bindestriche>.txt` im selben Bucket.
-Die Suche verwendet derzeit Titel und Dateinamen.
+Der Worker schreibt den Text auch in Elasticsearch und bestätigt die
+RabbitMQ-Nachricht, sobald die Indexierung erfolgreich war. Bei einem
+Elasticsearch-Ausfall versucht er es erneut und verwendet den bereits
+gespeicherten Text. Beim Start übernimmt der Worker vorhandene OCR-Dateien
+aus MinIO in den Index.
 
 Compose richtet den Bucket beim Start ein und speichert MinIO-Daten im Volume
 `minio-data`. Die Zugangsdaten lassen sich über `MINIO_ROOT_USER` und

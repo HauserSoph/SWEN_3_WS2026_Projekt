@@ -27,6 +27,8 @@ public class DocumentSearchTests
         var request = Assert.Single(handler.Requests);
         Assert.Equal("/paperless-document-metadata/_search?ignore_unavailable=true", request.Path);
         Assert.Contains("RECHNUNG", request.Body);
+        Assert.Contains("\"ocrText\"", request.Body);
+        Assert.Contains("\"exists\":{\"field\":\"createdAt\"}", request.Body);
     }
 
     [Fact]
@@ -46,7 +48,7 @@ public class DocumentSearchTests
         Guid current = Guid.NewGuid();
         Guid deleted = Guid.NewGuid();
         using SearchHandler handler = new SearchHandler(HttpStatusCode.OK,
-            """{"items":[{"index":{"status":201}},{"delete":{"status":404}}]}""");
+            """{"items":[{"update":{"status":201}},{"delete":{"status":404}}]}""");
         using HttpClient client = new(handler) { BaseAddress = new Uri("http://elasticsearch:9200") };
         ElasticsearchDocumentSearch search = new(client);
         Dictionary<Guid, Document> documents = new()
@@ -59,9 +61,11 @@ public class DocumentSearchTests
         var request = Assert.Single(handler.Requests);
         Assert.Equal("/paperless-document-metadata/_bulk", request.Path);
         string[] lines = request.Body.Split('\n');
-        Assert.Contains($$$"""{"index":{"_id":"{{{current}}}"}}""", lines);
+        Assert.Contains($$$"""{"update":{"_id":"{{{current}}}","retry_on_conflict":3}}""", lines);
         Assert.Contains($$$"""{"delete":{"_id":"{{{deleted}}}"}}""", lines);
         Assert.Contains("Alte Rechnung pdf", request.Body);
+        Assert.Contains("\"doc_as_upsert\":true", request.Body);
+        Assert.DoesNotContain("\"ocrText\"", request.Body);
         Assert.Empty(lines[^1]);
     }
 

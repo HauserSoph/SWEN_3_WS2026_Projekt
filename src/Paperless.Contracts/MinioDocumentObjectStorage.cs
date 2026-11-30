@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Minio;
 using Minio.DataModel.Args;
 using Minio.Exceptions;
@@ -32,6 +33,15 @@ public sealed class MinioDocumentObjectStorage(StorageOptions options) : IDocume
         var request = new GetObjectArgs().WithBucket(options.Bucket).WithObject(key)
             .WithCallbackStream((source, token) => source.CopyToAsync(destination, token));
         await client.GetObjectAsync(request, ct);
+    }
+
+    public async IAsyncEnumerable<string> ListKeysAsync(string prefix, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var request = new ListObjectsArgs().WithBucket(options.Bucket).WithPrefix(prefix).WithRecursive(true);
+        await foreach (var item in client.ListObjectsEnumAsync(request, ct))
+        {
+            yield return item.Key;
+        }
     }
 
     public async Task RemoveAsync(string key, CancellationToken ct)
