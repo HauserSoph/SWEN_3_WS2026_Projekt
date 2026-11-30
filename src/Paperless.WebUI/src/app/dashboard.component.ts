@@ -44,7 +44,7 @@ import { Document } from './document.models';
             </p>
             <p>
                 <label for="fileName">Dateiname (maximal 255 Zeichen)</label><br>
-                <input id="fileName" name="fileName" type="text" [(ngModel)]="fileName" [disabled]="!!file" maxlength="255">
+                <input id="fileName" name="fileName" type="text" [(ngModel)]="fileName" [disabled]="saving()" [placeholder]="file?.name ?? ''" maxlength="255">
             </p>
 
             <p>
@@ -109,13 +109,14 @@ export class DashboardComponent implements OnInit {
             return;
         }
 
-        if (!this.file && this.fileName.trim().length === 0) {
+        const fileName = this.fileName.trim() || this.file?.name.trim() || '';
+        if (fileName.length === 0) {
             this.message = 'Bitte einen Dateinamen eingeben.';
             console.warn(this.message);
             return;
         }
 
-        if ((this.file?.name ?? this.fileName).length > 255) {
+        if (fileName.length > 255) {
             this.message = 'Der Dateiname darf höchstens 255 Zeichen haben.';
             console.warn(this.message);
             return;
@@ -133,8 +134,8 @@ export class DashboardComponent implements OnInit {
 
         this.saving.set(true);
         const request = this.file
-            ? this.api.uploadDocument(this.title.trim(), this.file)
-            : this.api.createDocument({ title: this.title.trim(), fileName: this.fileName.trim() });
+            ? this.api.uploadDocument(this.title.trim(), this.file, fileName)
+            : this.api.createDocument({ title: this.title.trim(), fileName });
         request.subscribe({
             next: document => {
                 if (this.activeSearch) {
@@ -150,7 +151,8 @@ export class DashboardComponent implements OnInit {
                 this.saving.set(false);
             },
             error: error => {
-                this.errorMessage.set(apiErrorMessage(error, 'Dokument konnte nicht erstellt werden.'));
+                const fallback = this.file ? 'Die PDF konnte nicht hochgeladen werden.' : 'Dokument konnte nicht erstellt werden.';
+                this.errorMessage.set(apiErrorMessage(error, fallback));
                 this.saving.set(false);
             }
         });

@@ -76,7 +76,7 @@ public class DocumentsController : ControllerBase
     [HttpPost]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
-    public async Task<ActionResult<DocumentDto>> Upload([FromForm] string? title, [FromForm] IFormFile file, CancellationToken ct)
+    public async Task<ActionResult<DocumentDto>> Upload([FromForm] string? title, [FromForm] IFormFile file, CancellationToken ct, [FromForm(Name = "fileName")] string? requestedFileName = null)
     {
         logger.LogInformation("API: POST /api/documents (file upload)");
         if (file == null || file.Length == 0)
@@ -98,7 +98,8 @@ public class DocumentsController : ControllerBase
             throw new BusinessValidationException("The file must start with a PDF signature.");
         }
 
-        string fileName = Path.GetFileName(file.FileName.Replace('\\', '/')).Trim();
+        string originalName = Path.GetFileName(file.FileName.Replace('\\', '/')).Trim();
+        string fileName = string.IsNullOrWhiteSpace(requestedFileName) ? originalName : requestedFileName.Trim();
         if (fileName.Length is 0 or > 255)
         {
             throw new BusinessValidationException("File name must contain between 1 and 255 characters.");
@@ -141,6 +142,28 @@ public class DocumentsController : ControllerBase
         RouteValueDictionary routeValues = new RouteValueDictionary { ["id"] = document.Id };
         return AcceptedAtAction(nameof(GetById), routeValues, response);
     }
+    [HttpGet("{id:guid}/ocr/text")]
+    public async Task<IActionResult> GetOcrText(Guid id, CancellationToken ct)
+    {
+        Document document = await service.GetByIdAsync(id, ct);
+        if (document.OcrStatus is OcrStatus.Pending or OcrStatus.Failed)
+        {
+            return NotFound(new ProblemDetails { Title = "OCR text is unavailable." });
+        }
+
+        using MemoryStream text = new();
+        try
+        {
+            await objectStorage.DownloadAsync(DocumentUploadJob.OcrKey(id), text, ct);
+        }
+        catch (DocumentObjectNotFoundException)
+        {
+            return NotFound(new ProblemDetails { Title = "OCR text is unavailable." });
+        }
+
+        return File(text.ToArray(), "text/plain; charset=utf-8", $"ocr-{id:D}.txt");
+    }
+
     [HttpPost("{id:guid}/ocr/retry")]
     public async Task<ActionResult<DocumentDto>> RetryOcr(Guid id, [FromServices] PaperlessDbContext db, CancellationToken ct)
     {

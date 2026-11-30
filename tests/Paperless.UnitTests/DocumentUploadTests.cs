@@ -48,13 +48,17 @@ public class DocumentUploadTests : IDisposable
         };
     }
 
-    [Fact]
-    public async Task Upload_PublishSucceeds_ReturnsAcceptedAndKeepsObject()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  Rechnung November.pdf  ")]
+    public async Task Upload_PublishSucceeds_ReturnsAcceptedAndKeepsObject(string? requestedFileName)
     {
+        string expectedName = requestedFileName?.Trim() ?? file.FileName;
+        document.FileName = expectedName;
         publisher.Setup(publisher => publisher.PublishAsync(
             It.IsAny<DocumentUploadJob>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
-        ActionResult<DocumentDto> response = await controller.Upload(document.Title, file, CancellationToken.None);
+        ActionResult<DocumentDto> response = await controller.Upload(document.Title, file, CancellationToken.None, requestedFileName);
 
         Assert.IsType<AcceptedAtActionResult>(response.Result);
         storage.Verify(storage => storage.PutAsync(DocumentUploadJob.PdfKey(document.Id), It.IsAny<Stream>(),
@@ -63,6 +67,9 @@ public class DocumentUploadTests : IDisposable
         publisher.Verify(publisher => publisher.PublishAsync(
             It.Is<DocumentUploadJob>(job => job.DocumentId == document.Id && job.Version == 2
                 && job.ObjectKey == DocumentUploadJob.PdfKey(document.Id)),
+            It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(service => service.CreateAsync(
+            It.Is<CreateDocumentCommand>(command => command.FileName == expectedName),
             It.IsAny<CancellationToken>()), Times.Once);
         service.Verify(service => service.DeleteAsync(document.Id, CancellationToken.None), Times.Never);
     }

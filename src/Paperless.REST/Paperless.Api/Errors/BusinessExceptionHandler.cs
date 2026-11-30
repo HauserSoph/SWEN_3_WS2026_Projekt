@@ -41,7 +41,7 @@ public class BusinessExceptionHandler : IExceptionHandler
         {
             status = StatusCodes.Status503ServiceUnavailable;
             title = "Document storage unavailable";
-            logger.LogWarning(exception, "Could not store the uploaded document.");
+            logger.LogWarning(exception, "Could not access document storage.");
         }
         else if (exception is DocumentUploadQueueUnavailableException)
         {

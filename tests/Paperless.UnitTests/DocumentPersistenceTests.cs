@@ -1,3 +1,4 @@
+using System.Text;
 using AutoMapper;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -22,6 +23,7 @@ public class DocumentPersistenceTests : IDisposable
     private readonly DocumentsController controller;
     private readonly Mock<IDocumentSearch> search = new();
     private readonly Mock<IDocumentUploadPublisher> publisher = new();
+    private readonly Mock<IDocumentObjectStorage> storage = new();
 
     public DocumentPersistenceTests()
     {
@@ -38,7 +40,7 @@ public class DocumentPersistenceTests : IDisposable
         mapping.AssertConfigurationIsValid();
         controller = new DocumentsController(
             service, mapping.CreateMapper(), NullLogger<DocumentsController>.Instance,
-            publisher.Object, Mock.Of<IDocumentObjectStorage>(), search.Object);
+            publisher.Object, storage.Object, search.Object);
     }
 
     [Fact]
@@ -161,6 +163,47 @@ public class DocumentPersistenceTests : IDisposable
         var documents = Assert.IsAssignableFrom<IReadOnlyList<DocumentDto>>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(match.Id, Assert.Single(documents).Id);
         search.Verify(service => service.SearchAsync("Rechnung", CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(OcrStatus.Done)]
+    [InlineData(OcrStatus.NotRequested)]
+    public async Task GetOcrText_ReturnsUtf8Attachment(OcrStatus status)
+    {
+        Document document = await SeedDocumentAsync(status);
+        byte[] expected = Encoding.UTF8.GetBytes("Überweisung\nBetrag: € 32");
+        storage.Setup(item => item.DownloadAsync(DocumentUploadJob.OcrKey(document.Id),
+                It.IsAny<Stream>(), CancellationToken.None))
+            .Returns((string key, Stream destination, CancellationToken ct) =>
+                destination.WriteAsync(expected.AsMemory(), ct).AsTask());
+
+        FileContentResult result = Assert.IsType<FileContentResult>(
+            await controller.GetOcrText(document.Id, CancellationToken.None));
+
+        Assert.Equal("text/plain; charset=utf-8", result.ContentType);
+        Assert.Equal($"ocr-{document.Id:D}.txt", result.FileDownloadName);
+        Assert.Equal(expected, result.FileContents);
+    }
+
+    [Fact]
+    public async Task GetOcrText_ReturnsNotFoundIfObjectIsMissing()
+    {
+        Document document = await SeedDocumentAsync(OcrStatus.Done);
+        string key = DocumentUploadJob.OcrKey(document.Id);
+        storage.Setup(item => item.DownloadAsync(key, It.IsAny<Stream>(), CancellationToken.None))
+            .ThrowsAsync(new DocumentObjectNotFoundException(key, new FileNotFoundException()));
+
+        Assert.IsType<NotFoundObjectResult>(await controller.GetOcrText(document.Id, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(OcrStatus.Pending)]
+    [InlineData(OcrStatus.Failed)]
+    public async Task GetOcrText_SkipsStorageIfOcrIsIncomplete(OcrStatus status)
+    {
+        Document document = await SeedDocumentAsync(status);
+        Assert.IsType<NotFoundObjectResult>(await controller.GetOcrText(document.Id, CancellationToken.None));
+        storage.VerifyNoOtherCalls();
     }
 
     [Fact]

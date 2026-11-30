@@ -1,5 +1,7 @@
 # Paperless
 
+[http://localhost/](http://localhost/)
+
 Unser Projekt für SWEN3 ist ein Dokumentenmanagement-System.
 
 ## PDF-Upload und Suche prüfen
@@ -45,6 +47,13 @@ die Verarbeitung gerenderter PDF-Seiten und HTTP-Aufrufe an Elasticsearch.
 Der Docker-Ablauf oben prüft die Zusammenarbeit der Dienste. Für den Test der
 Index-Queue `PAPERLESS_TEST_POSTGRES` auf den Verbindungsstring einer separaten,
 leeren PostgreSQL-Testdatenbank setzen.
+
+## OCR-Text anzeigen und herunterladen
+
+Ein PDF hochladen und seine Dokumentdetails öffnen. Bei **Ausstehend** den
+Status aktualisieren. Sobald die Texterkennung abgeschlossen ist, auf
+**OCR-Text anzeigen** klicken. **Als TXT herunterladen** lädt denselben Text als
+UTF-8-Datei herunter. Der Text stammt aus der bestehenden OCR-Verarbeitung.
 
 ## OCR im Worker prüfen
 

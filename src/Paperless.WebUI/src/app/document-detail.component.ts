@@ -1,7 +1,8 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
+import { finalize } from 'rxjs';
 import { DocumentApiService } from './document-api.service';
 import { apiErrorMessage } from './api-error-message';
 import { Document, DocumentNote } from './document.models';
@@ -10,8 +11,9 @@ import { Document, DocumentNote } from './document.models';
     selector: 'app-document-detail',
     imports: [RouterLink, FormsModule, DatePipe],
     template: `
+        @let document = loadedDocument();
         <h2>Dokumentdetails</h2>
-        @if (loading) {
+        @if (loading()) {
             <p>Dokument wird geladen …</p>
         } @else if (document) {
             <dl>
@@ -40,6 +42,25 @@ import { Document, DocumentNote } from './document.models';
                     </dd>
                 }
             </dl>
+
+            @if (document.ocrStatus === 'Done' || document.ocrStatus === 'NotRequested') {
+                <h3>OCR-Text</h3>
+                @if (ocrText === null) {
+                    <button type="button" (click)="loadOcrText(document.id)" [disabled]="loadingOcrText">
+                        {{ loadingOcrText ? 'Wird geladen …' : 'OCR-Text anzeigen' }}
+                    </button>
+                } @else {
+                    @if (ocrText.trim()) {
+                        <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{ ocrText }}</pre>
+                    } @else {
+                        <p>Die Texterkennung hat keinen Text gefunden.</p>
+                    }
+                    <a [href]="api.ocrTextUrl(document.id)">Als TXT herunterladen</a>
+                }
+                @if (ocrTextError) {
+                    <p role="alert">{{ ocrTextError }}</p>
+                }
+            }
 
             <h3>Metadaten bearbeiten</h3>
             <form (ngSubmit)="updateDocument()" novalidate>
@@ -86,15 +107,19 @@ import { Document, DocumentNote } from './document.models';
     `
 })
 export class DocumentDetailComponent implements OnInit {
+    private readonly changes = inject(ChangeDetectorRef);
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
-    private readonly api = inject(DocumentApiService);
-    document: Document | null = null;
+    protected readonly api = inject(DocumentApiService);
+    ocrText: string | null = null;
+    loadingOcrText = false;
+    ocrTextError = '';
+    readonly loadedDocument = signal<Document | null>(null);
     notes: DocumentNote[] = [];
     title = '';
     fileName = '';
     noteText = '';
-    loading = true;
+    readonly loading = signal(true);
     saving = false;
     savingNote = false;
     message = '';
@@ -103,35 +128,53 @@ export class DocumentDetailComponent implements OnInit {
     ngOnInit(): void {
         const id = this.route.snapshot.paramMap.get('id');
         if (!id) {
-            this.loading = false;
+            this.loading.set(false);
             this.errorMessage = 'Ungültige Dokument-ID.';
             return;
         }
 
         this.api.getDocument(id).subscribe({
             next: document => {
-                this.document = document;
+                this.loadedDocument.set(document);
                 this.title = document.title;
                 this.fileName = document.fileName;
-                this.loading = false;
+                this.loading.set(false);
                 this.loadNotes(id);
             },
             error: error => {
                 this.errorMessage = apiErrorMessage(error, 'Dokument konnte nicht geladen werden.');
-                this.loading = false;
+                this.loading.set(false);
+            }
+        });
+    }
+
+    loadOcrText(id: string): void {
+        this.loadingOcrText = true;
+        this.ocrTextError = '';
+        this.api.getOcrText(id).pipe(finalize(() => this.changes.markForCheck())).subscribe({
+            next: text => {
+                this.ocrText = text;
+                this.loadingOcrText = false;
+            },
+            error: error => {
+                this.ocrTextError = error.status === 404
+                    ? 'Für dieses Dokument ist kein OCR-Text verfügbar.'
+                    : 'Der OCR-Text konnte nicht geladen werden.';
+                this.loadingOcrText = false;
             }
         });
     }
 
     private loadNotes(documentId: string): void {
-        this.api.getNotes(documentId).subscribe({
+        this.api.getNotes(documentId).pipe(finalize(() => this.changes.markForCheck())).subscribe({
             next: notes => this.notes = notes,
             error: error => this.errorMessage = apiErrorMessage(error, 'Notizen konnten nicht geladen werden.')
         });
     }
 
     updateDocument(): void {
-        if (!this.document || !this.title.trim() || !this.fileName.trim()) {
+        const document = this.loadedDocument();
+        if (!document || !this.title.trim() || !this.fileName.trim()) {
             this.errorMessage = 'Titel und Dateiname sind erforderlich.';
             return;
         }
@@ -143,12 +186,12 @@ export class DocumentDetailComponent implements OnInit {
         this.saving = true;
         this.message = '';
         this.errorMessage = '';
-        this.api.updateDocument(this.document.id, {
+        this.api.updateDocument(document.id, {
             title: this.title.trim(),
             fileName: this.fileName.trim()
-        }).subscribe({
+        }).pipe(finalize(() => this.changes.markForCheck())).subscribe({
             next: document => {
-                this.document = document;
+                this.loadedDocument.set(document);
                 this.title = document.title;
                 this.fileName = document.fileName;
                 this.message = 'Änderungen wurden gespeichert.';
@@ -162,14 +205,16 @@ export class DocumentDetailComponent implements OnInit {
     }
 
     refreshOcrStatus(): void {
-        if (this.document) {
-            this.updateOcrStatus(false, this.document.id);
+        const document = this.loadedDocument();
+        if (document) {
+            this.updateOcrStatus(false, document.id);
         }
     }
 
     retryOcr(): void {
-        if (this.document) {
-            this.updateOcrStatus(true, this.document.id);
+        const document = this.loadedDocument();
+        if (document) {
+            this.updateOcrStatus(true, document.id);
         }
     }
 
@@ -177,9 +222,9 @@ export class DocumentDetailComponent implements OnInit {
         this.saving = true;
         this.errorMessage = '';
         const request = retry ? this.api.retryOcr(id) : this.api.getDocument(id);
-        request.subscribe({
+        request.pipe(finalize(() => this.changes.markForCheck())).subscribe({
             next: document => {
-                this.document = document;
+                this.loadedDocument.set(document);
                 this.saving = false;
             },
             error: error => {
@@ -190,12 +235,13 @@ export class DocumentDetailComponent implements OnInit {
     }
 
     deleteDocument(): void {
-        if (!this.document) {
+        const document = this.loadedDocument();
+        if (!document) {
             return;
         }
         this.saving = true;
         this.errorMessage = '';
-        this.api.deleteDocument(this.document.id).subscribe({
+        this.api.deleteDocument(document.id).pipe(finalize(() => this.changes.markForCheck())).subscribe({
             next: () => this.router.navigateByUrl('/'),
             error: error => {
                 this.errorMessage = apiErrorMessage(error, 'Dokument konnte nicht gelöscht werden.');
@@ -205,7 +251,8 @@ export class DocumentDetailComponent implements OnInit {
     }
 
     addNote(): void {
-        if (!this.document || !this.noteText.trim()) {
+        const document = this.loadedDocument();
+        if (!document || !this.noteText.trim()) {
             this.errorMessage = 'Der Notiztext ist erforderlich.';
             return;
         }
@@ -216,7 +263,7 @@ export class DocumentDetailComponent implements OnInit {
 
         this.savingNote = true;
         this.errorMessage = '';
-        this.api.addNote(this.document.id, { text: this.noteText.trim() }).subscribe({
+        this.api.addNote(document.id, { text: this.noteText.trim() }).pipe(finalize(() => this.changes.markForCheck())).subscribe({
             next: note => {
                 this.notes = [...this.notes, note];
                 this.noteText = '';
